@@ -139,24 +139,3 @@ BEGIN
     LTEXT           "&Title contains:", IDC_WS_L3, 7, 242, 50, 8
     EDITTEXT        IDC_WS_TITLE, 60, 240, 333, 12, ES_AUTOHSCROLL
 END
-
-IDD_PAGE_RESCUE DIALOGEX 0, 0, 400, 260
-STYLE DS_SETFONT | DS_CONTROL | WS_CHILD
-EXSTYLE WS_EX_CONTROLPARENT
-FONT 9, "Segoe UI", 400, 0, 0x1
-BEGIN
-    AUTOCHECKBOX    "&Rescue windows that end up off-screen (their title bar out of reach)", IDC_RS_ON, 7, 8, 380, 10
-    AUTORADIOBUTTON "Move them back &automatically", IDC_RS_AUTO, 19, 24, 300, 10, WS_GROUP | WS_TABSTOP
-    AUTORADIOBUTTON "&Tell me first, and move them when I click the notification", IDC_RS_ASK, 19, 38, 300, 10
-    LTEXT           "&Keep at least", IDC_RS_VISLABEL, 19, 57, 46, 8, WS_GROUP
-    EDITTEXT        IDC_RS_VISIBLE, 66, 55, 28, 12, ES_NUMBER
-    LTEXT           "pixels of the title bar on a monitor (at 100% scaling)", IDC_RS_VISNOTE, 98, 57, 260, 8
-    LTEXT           "&Leave these apps alone:", IDC_RS_EXLABEL, 7, 78, 200, 8
-    LISTBOX         IDC_RS_EXLIST, 7, 89, 330, 60, LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | WS_VSCROLL | WS_HSCROLL | WS_BORDER | WS_TABSTOP
-    PUSHBUTTON      "+", IDC_RS_EXADD, 343, 89, 24, 14
-    PUSHBUTTON      "-", IDC_RS_EXDEL, 343, 106, 24, 14
-    LTEXT           "Recently &moved back:", IDC_RS_LOGLABEL, 7, 160, 200, 8
-    LISTBOX         IDC_RS_LOG, 7, 171, 386, 62, LBS_NOINTEGRALHEIGHT | LBS_NOSEL | WS_VSCROLL | WS_HSCROLL | WS_BORDER | WS_TABSTOP
-    LTEXT           "The tray menu has ""Rescue off-screen windows"" too.", -1, 7, 243, 300, 8
-    PUSHBUTTON      "Rescue &now", IDC_RS_NOW, 333, 239, 60, 14
-END

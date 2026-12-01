@@ -720,9 +720,6 @@ static void test_settings_file(void)
     wcscpy_s(a.dlFolder, MAX_PATH, L"D:\\T\x00e9l\x00e9chargements");
     a.dlCount = 35;
     a.dlSort = DL_SORT_KIND;
-    a.rsOn = 1; a.rsAsk = 1; a.rsVisible = 80; a.rsExCount = 2;
-    wcscpy_s(a.rsExclude[0], MAX_PATH, L"C:\\Windows\\notepad.exe");
-    wcscpy_s(a.rsExclude[1], MAX_PATH, L"D:\\Caf\x00e9\\app.exe");
     a.appCount = 2;
     wcscpy_s(a.apps[0].name, 64, L"Outlook");
     wcscpy_s(a.apps[0].command, ARRAYSIZE(a.apps[0].command), L"shell:AppsFolder\\Microsoft.OutlookForWindows_8wekyb3d8bbwe!Microsoft.OutlookforWindows");
@@ -768,9 +765,7 @@ static void test_settings_file(void)
                 wcscmp(a.deviceName, b.deviceName) == 0 && a.showMeter == b.showMeter && a.ruleCount == b.ruleCount &&
                 a.lowPercent == b.lowPercent && a.dlButton == b.dlButton && a.dlAllMonitors == b.dlAllMonitors &&
                 !wcscmp(a.dlIcon, b.dlIcon) && !wcscmp(a.dlFolder, b.dlFolder) && a.dlCount == b.dlCount &&
-                a.dlSort == b.dlSort && a.appCount == b.appCount && a.rsOn == b.rsOn && a.rsAsk == b.rsAsk &&
-                a.rsVisible == b.rsVisible && a.rsExCount == b.rsExCount &&
-                memcmp(a.rsExclude, b.rsExclude, a.rsExCount * sizeof a.rsExclude[0]) == 0 &&
+                a.dlSort == b.dlSort && a.appCount == b.appCount &&
                 memcmp(a.apps, b.apps, a.appCount * sizeof(App)) == 0 && a.nextAppId == b.nextAppId &&
                 a.layoutCount == b.layoutCount && memcmp(a.layouts, b.layouts, a.layoutCount * sizeof(Layout)) == 0 &&
                 memcmp(a.rules, b.rules, sizeof a.rules) == 0;
@@ -782,7 +777,6 @@ static void test_settings_file(void)
     DeleteFileW(tmp);
     settings_load(&b);
     EXPECT(b.mouseType == MOUSE_NONE && b.ruleCount == 0 && b.lowPercent == 20 && b.appCount == 0 && b.layoutCount == 0 &&
-           !b.rsOn && !b.rsAsk && b.rsVisible == 50 && b.rsExCount == 0 &&
            !b.dlButton && b.dlAllMonitors && b.dlCount == 20 && b.dlSort == DL_SORT_ADDED && !b.dlIcon[0] && !b.dlFolder[0],
            "no settings file: the defaults (nothing set up: no hot corners, no Downloads button, no apps)");
     settings_use_file(old);

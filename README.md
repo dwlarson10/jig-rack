@@ -150,24 +150,16 @@ notification says which.
 ### Off-screen rescue
 
 A window sometimes ends up with its title bar off every monitor (after docking or undocking, or a change of monitor
-layout), so it can't be dragged back. With this on, Jig Rack spots such windows and moves them onto the nearest
-monitor: the same size unless it's bigger than the monitor, as close to where it was as fits.
+layout), so it can't be dragged back. Right-click the tray icon and choose **Rescue off-screen windows**: each such
+window is moved onto the nearest monitor, the same size unless it's bigger than the monitor, as close to where it
+was as fits. A notification says how many it moved. It runs only when you choose it; nothing watches your windows
+in the background.
 
-Turn it on in **Settings → Off-screen**:
-
-- **Move them back automatically**, or **Tell me first**: a notification names them, and clicking it moves them.
-- **Keep at least** so many pixels of the title bar on a monitor (50 unless you change it; at 100% scaling, more on
-  scaled monitors). Less than that counts as out of reach. A title bar behind a taskbar counts as out of reach too.
-- **Leave these apps alone**: **+** adds one from an open window or a program file (matched by its file name, so
-  it survives the app's updates).
-- **Recently moved back** lists what it did; **Rescue now** does it at once. The tray menu has **Rescue off-screen
-  windows** too, which works even when the automatic rescue is off.
-
-What counts: windows a person uses (titled, unowned app windows, or dialogs with a title bar). Not tool windows,
-windows on another virtual desktop (cloaked), Jig Rack's own, or maximized ones. A minimized window isn't on screen,
-so the place it will be restored to is checked instead, and fixed while it stays minimized. It checks when the
-monitors change (after a moment, once the layout settles), when a window is shown, moved or restored, and once a
-minute. A window it can't move (an app running as administrator) is tried twice, then left; the log says so.
+A title bar counts as out of reach with less than 50 px of it on a monitor (more on scaled monitors), or behind a
+taskbar. What counts: windows a person uses (titled app windows, or dialogs with a title bar); not tool windows,
+windows on another virtual desktop, maximized ones or Jig Rack's own. For a minimized window, the place it will be
+restored to is checked and fixed, and it stays minimized. A window of an app running as administrator can't be
+moved; the log says so.
 
 ## Tray menu and settings
 
@@ -178,8 +170,8 @@ meter if you've chosen to show it. Right-click it for **Launch workspace** (once
 **Settings** opens a window with a tab for each jig; its bottom-left corner shows the version (for example
 "Jig Rack 1.2.0"). Every change is saved and takes effect at once; there's
 nothing to apply and no restart. The settings live in `%APPDATA%\Jig Rack\settings.ini` (UTF-16, written by the
-window). With no settings file nothing is set up: no mouse is chosen, there are no hot corners, no Downloads button,
-no workspace apps, and the off-screen rescue is off.
+window). With no settings file nothing is set up: no mouse is chosen, there are no hot corners, no Downloads button
+and no workspace apps.
 
 Only one copy runs at a time. If Explorer restarts, the icon comes back on its own.
 

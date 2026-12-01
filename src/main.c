@@ -5,7 +5,7 @@
  *   - Eject media jig (media.c): safely remove a USB drive or memory card from the tray menu.
  *   - Downloads jig (downloads.c): a Downloads button on each monitor's taskbar with the newest downloads.
  *   - Workspace jig (workspace.c): one click starts the standard apps and puts their windows in place.
- *   - Off-screen rescue (rescue.c): windows whose title bar is out of reach are moved back onto a monitor.
+ *   - Off-screen rescue (rescue.c): a tray command moves windows whose title bar is out of reach back onto a monitor.
  * Right-click the tray icon for Settings (settingswnd.c), saved in %APPDATA%\Jig Rack\settings.ini (settings.c).
  *
  * Copyright (C) 2026 Jon Raiford
@@ -139,7 +139,7 @@ static void tray_menu(HWND hwnd)
     int cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd, NULL);
     DestroyMenu(m);
     if (cmd == ID_WORKSPACE) workspace_launch(hwnd);
-    else if (cmd == ID_RESCUE) rescue_now(FALSE);
+    else if (cmd == ID_RESCUE) rescue_now();
     else if (cmd == ID_SETTINGS) settings_window_open(g_inst);
     else if (cmd == ID_EXIT) DestroyWindow(hwnd);
     else if (cmd == ID_EJECT_ALL || (cmd >= ID_EJECT && cmd < ID_EJECT + nd)) {
@@ -165,7 +165,6 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         mouse_start(hwnd);
         downloads_init(g_inst);
         downloads_apply();
-        rescue_init(hwnd);
         return 0;
     case WM_RESULT: {
         Battery *b = (Battery *)lp;
@@ -188,13 +187,11 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         switch (LOWORD(lp)) {
         case WM_LBUTTONDBLCLK: settings_window_open(g_inst); break;
         case WM_RBUTTONUP: case WM_CONTEXTMENU: tray_menu(hwnd); break;
-        case NIN_BALLOONUSERCLICK: rescue_balloon_clicked(); break;   /* "click here to bring them back" */
         }
         return 0;
     case WM_TIMER:
         if (wp == TIMER_CORNER) hotcorner_tick();
         else if (wp == TIMER_WORKSPACE) workspace_tick();
-        else if (wp == TIMER_RESCUE || wp == TIMER_RESCUE_SWEEP) rescue_tick(wp);
         return 0;
     case WM_SETTINGCHANGE:                                  /* the taskbar's settings (which taskbars show apps) */
         if (lp && !wcscmp((const wchar_t *)lp, L"TraySettings")) downloads_apply();
@@ -202,7 +199,6 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_DISPLAYCHANGE:                                  /* monitor added, removed or rearranged */
         hotcorner_layout_changed();
         downloads_apply();
-        rescue_display_changed();
         if (settings_window()) PostMessageW(settings_window(), WM_DISPLAYCHANGE, wp, lp);
         break;
     case WM_DESTROY:
