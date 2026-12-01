@@ -235,3 +235,9 @@ void workspace_app_from_window(HWND w, App *a);
 void workspace_app_from_file(const wchar_t *path, App *a);
 BOOL workspace_place_from_window(HWND w, const Layout *l, Place *p);   /* where it is now, on l's monitors */
 HBITMAP workspace_app_icon(const App *a, int size);  /* 32-bit premultiplied, or NULL */
+
+/* ---------------------------------------------------------------- off-screen rescue (rescue.c) --------------- */
+int  rescue_now(void);                               /* the tray command: move every off-screen window back */
+void rescue_report(void);                            /* --offscreen: list them in the log, move nothing */
+BOOL rescue_reachable(const RECT *band, const RECT *works, int n, int minWidth);
+void rescue_target(const RECT *frame, const RECT *work, RECT *out);

@@ -5,6 +5,7 @@
  *   - Eject media jig (media.c): safely remove a USB drive or memory card from the tray menu.
  *   - Downloads jig (downloads.c): a Downloads button on each monitor's taskbar with the newest downloads.
  *   - Workspace jig (workspace.c): one click starts the standard apps and puts their windows in place.
+ *   - Off-screen rescue (rescue.c): a tray command moves windows whose title bar is out of reach back onto a monitor.
  * Right-click the tray icon for Settings (settingswnd.c), saved in %APPDATA%\Jig Rack\settings.ini (settings.c).
  *
  * Copyright (C) 2026 Jon Raiford
@@ -27,6 +28,7 @@
 #define ID_EXIT      2
 #define ID_EJECT_ALL 3
 #define ID_WORKSPACE 4
+#define ID_RESCUE    5
 #define ID_EJECT     100                           /* + the drive's index in the menu's list */
 
 /* ---------------------------------------------------------------- log ----------------------------------------- */
@@ -124,6 +126,8 @@ static void tray_menu(HWND hwnd)
         AppendMenuW(m, MF_STRING, ID_WORKSPACE, L"&Launch workspace");
         AppendMenuW(m, MF_SEPARATOR, 0, NULL);
     }                                               /* the drives right in the menu: one click to eject */
+    AppendMenuW(m, MF_STRING, ID_RESCUE, L"&Rescue off-screen windows");
+    AppendMenuW(m, MF_SEPARATOR, 0, NULL);
     for (int i = 0; i < nd; i++) AppendMenuW(m, MF_STRING, ID_EJECT + i, drives[i].label);
     if (nd > 1) AppendMenuW(m, MF_STRING, ID_EJECT_ALL, L"Eject &all");
     if (nd) AppendMenuW(m, MF_SEPARATOR, 0, NULL);
@@ -135,6 +139,7 @@ static void tray_menu(HWND hwnd)
     int cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, hwnd, NULL);
     DestroyMenu(m);
     if (cmd == ID_WORKSPACE) workspace_launch(hwnd);
+    else if (cmd == ID_RESCUE) rescue_now();
     else if (cmd == ID_SETTINGS) settings_window_open(g_inst);
     else if (cmd == ID_EXIT) DestroyWindow(hwnd);
     else if (cmd == ID_EJECT_ALL || (cmd >= ID_EJECT && cmd < ID_EJECT + nd)) {
@@ -244,6 +249,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show_cmd)
         open_log(v);
         DeviceList l;
         trace("found %d Logitech mouse/mice", mouse_list_devices(&l));
+        CloseHandle(g_log);
+        return 0;
+    }
+    if (argv && (v = arg_after(argc, argv, L"--offscreen")) != NULL) {   /* what the rescue would move */
+        open_log(v);
+        settings_load(&g_set);
+        rescue_report();
         CloseHandle(g_log);
         return 0;
     }

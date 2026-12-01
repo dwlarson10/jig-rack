@@ -971,6 +971,29 @@ static void test_workspace(void)
     EXPECT(workspace_find_layout(cur, 2) == -1, "workspace: a rotated monitor is a different setup");
 }
 
+/* Off-screen rescue: when a title bar can be grabbed, and where a lost window goes. */
+static void test_rescue(void)
+{
+    RECT works[2] = { { 0, 0, 3840, 2292 }, { 0, -2160, 3840, -72 } };   /* laptop, and the big one above it */
+    RECT band = { 3900, 100, 5000, 140 };                             /* right of both */
+    EXPECT(!rescue_reachable(&band, works, 2, 75), "rescue: a title bar right of every monitor is out of reach");
+    SetRect(&band, 3790, 100, 5000, 140);                             /* 50 px on the laptop */
+    EXPECT(!rescue_reachable(&band, works, 2, 75) && rescue_reachable(&band, works, 2, 50),
+           "rescue: 50 px of title bar on a monitor is enough for 50, not for 75");
+    SetRect(&band, 100, -60, 900, -20);                               /* in the gap under the big one's taskbar */
+    EXPECT(!rescue_reachable(&band, works, 2, 50), "rescue: a title bar behind a taskbar is out of reach");
+    SetRect(&band, 100, -100, 900, -60);
+    EXPECT(rescue_reachable(&band, works, 2, 50), "rescue: on the big monitor above: reachable");
+    RECT r, frame = { 4200, 300, 5400, 1100 };
+    rescue_target(&frame, &works[0], &r);
+    EXPECT(r.left == 2640 && r.top == 300 && r.right == 3840 && r.bottom == 1100,
+           "rescue: moved back keeping its size and height, against the right edge");
+    SetRect(&frame, -500, -5000, 4500, -4000);                        /* wider than the monitor, far above */
+    rescue_target(&frame, &works[1], &r);
+    EXPECT(r.left == 0 && r.top == -2160 && r.right == 3840 && r.bottom == -1160,
+           "rescue: wider than the monitor: cut to its width, at its top");
+}
+
 int hotcorner_selftest(void)
 {
     Settings saved = g_set;
@@ -985,6 +1008,7 @@ int hotcorner_selftest(void)
     test_media();
     test_downloads();
     test_workspace();
+    test_rescue();
     trace("selftest done: %d failure(s)", g_fails);
     g_set = saved;
     return g_fails;
