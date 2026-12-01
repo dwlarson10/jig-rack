@@ -92,6 +92,11 @@ typedef struct {
     int nextAppId;
     int layoutCount;
     Layout layouts[MAX_LAYOUTS];
+    int rsOn;                   /* rescue off-screen windows */
+    int rsAsk;                  /* ...after a notification, rather than at once */
+    int rsVisible;              /* how much of the title bar must be on a monitor (px at 100%) */
+    int rsExCount;
+    wchar_t rsExclude[16][MAX_PATH];   /* apps to leave alone (matched by file name) */
 } Settings;
 enum { DL_SORT_ADDED, DL_SORT_MODIFIED, DL_SORT_NAME, DL_SORT_KIND, DL_SORTS };
 #define WM_DL_COMMAND (WM_APP + 5)       /* "--downloads <command>" (from the jump list) -> running copy: wp = DL_CMD_* */
@@ -156,6 +161,8 @@ typedef struct {
 
 #define TIMER_CORNER 2
 #define TIMER_WORKSPACE 3
+#define TIMER_RESCUE 4
+#define TIMER_RESCUE_SWEEP 5
 int  monitors_list(MonitorDesc *out, int max);
 void hotcorner_init(HINSTANCE inst, HWND owner);
 void hotcorner_apply(void);                     /* g_set's rules changed, or the monitors did */
@@ -235,3 +242,16 @@ void workspace_app_from_window(HWND w, App *a);
 void workspace_app_from_file(const wchar_t *path, App *a);
 BOOL workspace_place_from_window(HWND w, const Layout *l, Place *p);   /* where it is now, on l's monitors */
 HBITMAP workspace_app_icon(const App *a, int size);  /* 32-bit premultiplied, or NULL */
+
+/* ---------------------------------------------------------------- off-screen rescue (rescue.c) --------------- */
+void rescue_init(HWND owner);
+void rescue_apply(void);                             /* settings changed */
+void rescue_tick(UINT_PTR id);                       /* TIMER_RESCUE, TIMER_RESCUE_SWEEP */
+void rescue_display_changed(void);
+int  rescue_now(BOOL quiet);                         /* move every off-screen window back; how many */
+void rescue_report(void);                            /* --offscreen: list them in the log, move nothing */
+BOOL rescue_balloon_clicked(void);                   /* TRUE if it was our notification */
+int  rescue_log_count(void);
+const wchar_t *rescue_log_line(int i);
+BOOL rescue_reachable(const RECT *band, const RECT *works, int n, int minWidth);
+void rescue_target(const RECT *frame, const RECT *work, RECT *out);

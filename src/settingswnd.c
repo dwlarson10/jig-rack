@@ -15,7 +15,7 @@
 #pragma comment(lib, "uxtheme.lib")
 #pragma comment(lib, "comdlg32.lib")
 
-enum { PAGE_MOUSE, PAGE_CORNERS, PAGE_DOWNLOADS, PAGE_WORKSPACE, PAGES };
+enum { PAGE_MOUSE, PAGE_CORNERS, PAGE_DOWNLOADS, PAGE_WORKSPACE, PAGE_RESCUE, PAGES };
 
 static HINSTANCE g_inst;
 static HWND g_dlg, g_tab, g_pages[PAGES];
@@ -1042,6 +1042,136 @@ static INT_PTR CALLBACK workspace_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     return FALSE;
 }
 
+/* ---------------------------------------------------------------- Off-screen tab ------------------------------ */
+
+static void rs_fill(HWND pg)
+{
+    g_filling = TRUE;
+    CheckDlgButton(pg, IDC_RS_ON, g_set.rsOn ? BST_CHECKED : BST_UNCHECKED);
+    CheckRadioButton(pg, IDC_RS_AUTO, IDC_RS_ASK, g_set.rsAsk ? IDC_RS_ASK : IDC_RS_AUTO);
+    SetDlgItemInt(pg, IDC_RS_VISIBLE, g_set.rsVisible, FALSE);
+    HWND ex = GetDlgItem(pg, IDC_RS_EXLIST);
+    int sel = (int)SendMessageW(ex, LB_GETCURSEL, 0, 0);
+    SendMessageW(ex, LB_RESETCONTENT, 0, 0);
+    for (int i = 0; i < g_set.rsExCount; i++) {
+        wchar_t t[MAX_PATH + 80];
+        const wchar_t *f = wcsrchr(g_set.rsExclude[i], L'\\');
+        swprintf_s(t, ARRAYSIZE(t), L"%s  (%s)", f ? f + 1 : g_set.rsExclude[i], g_set.rsExclude[i]);
+        SendMessageW(ex, LB_ADDSTRING, 0, (LPARAM)t);
+    }
+    if (sel >= g_set.rsExCount) sel = g_set.rsExCount - 1;
+    SendMessageW(ex, LB_SETCURSEL, sel, 0);
+    rules_fit(ex);
+    HWND log = GetDlgItem(pg, IDC_RS_LOG);
+    SendMessageW(log, LB_RESETCONTENT, 0, 0);
+    for (int i = rescue_log_count() - 1; i >= 0; i--) SendMessageW(log, LB_ADDSTRING, 0, (LPARAM)rescue_log_line(i));
+    if (!rescue_log_count()) SendMessageW(log, LB_ADDSTRING, 0, (LPARAM)L"Nothing yet.");
+    rules_fit(log);
+    static const int deps[] = { IDC_RS_AUTO, IDC_RS_ASK, IDC_RS_VISLABEL, IDC_RS_VISIBLE, IDC_RS_VISNOTE };
+    for (int k = 0; k < (int)ARRAYSIZE(deps); k++) EnableWindow(GetDlgItem(pg, deps[k]), g_set.rsOn);
+    EnableWindow(GetDlgItem(pg, IDC_RS_EXDEL), g_set.rsExCount > 0);
+    EnableWindow(GetDlgItem(pg, IDC_RS_EXADD), g_set.rsExCount < 16);
+    g_filling = FALSE;
+}
+
+/* "+": an open app's program (from a menu of the open windows), or a program file. */
+static void rs_add(HWND pg)
+{
+    if (g_set.rsExCount >= 16) return;
+    HWND wins[40];
+    int n = workspace_open_windows(wins, 40);
+    HMENU m = CreatePopupMenu();
+    for (int i = 0; i < n; i++) {
+        wchar_t t[120];
+        GetWindowTextW(wins[i], t, 100);
+        if (wcslen(t) >= 99) wcscat_s(t, 120, L"\x2026");
+        for (wchar_t *c = t; *c; c++) if (*c == L'&') *c = L'+';
+        AppendMenuW(m, MF_STRING, 100 + i, t);
+    }
+    if (n) AppendMenuW(m, MF_SEPARATOR, 0, NULL);
+    AppendMenuW(m, MF_STRING, 1, L"Program &file\x2026");
+    RECT r;
+    GetWindowRect(GetDlgItem(pg, IDC_RS_EXADD), &r);
+    int cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_LEFTBUTTON, r.left, r.bottom, 0, pg, NULL);
+    DestroyMenu(m);
+    wchar_t path[MAX_PATH] = L"";
+    if (cmd >= 100 && cmd < 100 + n && IsWindow(wins[cmd - 100])) {
+        App a;
+        workspace_app_from_window(wins[cmd - 100], &a);
+        wcscpy_s(path, MAX_PATH, a.match);
+    } else if (cmd == 1) {
+        OPENFILENAMEW of = { sizeof of };
+        of.hwndOwner = pg;
+        of.lpstrFilter = L"Programs\0*.exe\0All files\0*.*\0";
+        of.lpstrFile = path;
+        of.nMaxFile = MAX_PATH;
+        of.Flags = OFN_FILEMUSTEXIST | OFN_HIDEREADONLY;
+        if (!GetOpenFileNameW(&of)) return;
+    }
+    if (!path[0]) return;
+    wcscpy_s(g_set.rsExclude[g_set.rsExCount++], MAX_PATH, path);
+    save_and_apply(0);
+    rs_fill(pg);
+}
+
+static INT_PTR CALLBACK rescue_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
+{
+    (void)lp;
+    switch (msg) {
+    case WM_INITDIALOG:
+        SendDlgItemMessageW(h, IDC_RS_VISIBLE, EM_LIMITTEXT, 3, 0);
+        g_pages[PAGE_RESCUE] = h;
+        rs_fill(h);
+        return TRUE;
+    case WM_COMMAND:
+        if (g_filling) break;
+        switch (LOWORD(wp)) {
+        case IDC_RS_ON:
+            g_set.rsOn = IsDlgButtonChecked(h, IDC_RS_ON) == BST_CHECKED;
+            save_and_apply(0);
+            rescue_apply();
+            rs_fill(h);
+            return TRUE;
+        case IDC_RS_AUTO: case IDC_RS_ASK:
+            g_set.rsAsk = IsDlgButtonChecked(h, IDC_RS_ASK) == BST_CHECKED;
+            save_and_apply(0);
+            rescue_apply();
+            return TRUE;
+        case IDC_RS_VISIBLE: {                             /* 10-500; anything else shows the number in use again */
+            BOOL ok;
+            UINT v = GetDlgItemInt(h, IDC_RS_VISIBLE, &ok, FALSE);
+            if (HIWORD(wp) == EN_CHANGE && ok && v >= 10 && v <= 500 && (int)v != g_set.rsVisible) {
+                g_set.rsVisible = (int)v;
+                save_and_apply(0);
+            } else if (HIWORD(wp) == EN_KILLFOCUS && (!ok || v < 10 || v > 500)) {
+                g_filling = TRUE;
+                SetDlgItemInt(h, IDC_RS_VISIBLE, g_set.rsVisible, FALSE);
+                g_filling = FALSE;
+            }
+            return TRUE;
+        }
+        case IDC_RS_EXADD:
+            rs_add(h);
+            return TRUE;
+        case IDC_RS_EXDEL: {
+            int i = (int)SendDlgItemMessageW(h, IDC_RS_EXLIST, LB_GETCURSEL, 0, 0);
+            if (i < 0 || i >= g_set.rsExCount) return TRUE;
+            MoveMemory(g_set.rsExclude[i], g_set.rsExclude[i + 1], (g_set.rsExCount - i - 1) * sizeof g_set.rsExclude[0]);
+            g_set.rsExCount--;
+            save_and_apply(0);
+            rs_fill(h);
+            return TRUE;
+        }
+        case IDC_RS_NOW:
+            rescue_now(FALSE);
+            rs_fill(h);
+            return TRUE;
+        }
+        break;
+    }
+    return FALSE;
+}
+
 /* ---------------------------------------------------------------- Downloads tab ------------------------------- */
 
 static const int SORT_ORDER[DL_SORTS] = { DL_SORT_NAME, DL_SORT_KIND, DL_SORT_ADDED, DL_SORT_MODIFIED };  /* as on a Mac */
@@ -1190,6 +1320,7 @@ static INT_PTR CALLBACK downloads_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 
 void settings_window_refresh(void)
 {
+    if (g_pages[PAGE_RESCUE]) rs_fill(g_pages[PAGE_RESCUE]);
     if (g_pages[PAGE_DOWNLOADS]) dl_fill(g_pages[PAGE_DOWNLOADS]);
 }
 
@@ -1221,9 +1352,10 @@ static INT_PTR CALLBACK main_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         SendMessageW(h, WM_SETICON, ICON_SMALL, (LPARAM)LoadImageW(g_inst, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON,
                      GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0));
         g_tab = GetDlgItem(h, IDC_TABS);
-        static const wchar_t *names[PAGES] = { L"Mouse", L"Hot Corners", L"Downloads", L"Workspace" };
-        static const int ids[PAGES] = { IDD_PAGE_MOUSE, IDD_PAGE_CORNERS, IDD_PAGE_DOWNLOADS, IDD_PAGE_WORKSPACE };
-        static const DLGPROC procs[PAGES] = { mouse_proc, corners_proc, downloads_proc, workspace_proc };
+        static const wchar_t *names[PAGES] = { L"Mouse", L"Hot Corners", L"Downloads", L"Workspace", L"Off-screen" };
+        static const int ids[PAGES] = { IDD_PAGE_MOUSE, IDD_PAGE_CORNERS, IDD_PAGE_DOWNLOADS, IDD_PAGE_WORKSPACE,
+                                        IDD_PAGE_RESCUE };
+        static const DLGPROC procs[PAGES] = { mouse_proc, corners_proc, downloads_proc, workspace_proc, rescue_proc };
         for (int k = 0; k < PAGES; k++) {
             TCITEMW ti = {0};
             ti.mask = TCIF_TEXT;
@@ -1330,7 +1462,7 @@ int settings_window_snapshots(HINSTANCE inst, const wchar_t *dir)
     for (int i = 0; i < 300 && g_searching; i++) pump(100);   /* up to 30 s for the mouse search */
     pump(300);
     static const wchar_t *names[PAGES] = { L"settings-mouse", L"settings-hot-corners", L"settings-downloads",
-                                           L"settings-workspace" };
+                                           L"settings-workspace", L"settings-off-screen" };
     for (int k = 0; k < PAGES; k++) {
         TabCtrl_SetCurSel(g_tab, k);
         show_page(k);

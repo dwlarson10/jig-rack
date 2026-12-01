@@ -6,6 +6,7 @@
 #define IDD_PAGE_CORNERS        102
 #define IDD_PAGE_DOWNLOADS      103
 #define IDD_PAGE_WORKSPACE      104
+#define IDD_PAGE_RESCUE         105
 
 #define IDC_TABS                1000
 
@@ -68,3 +69,16 @@
 #define IDC_WS_LAYOUTNAME       1443
 #define IDC_WS_CANVAS           1444
 #define IDC_VERSION             1001
+#define IDC_RS_ON               1500
+#define IDC_RS_AUTO             1501
+#define IDC_RS_ASK              1502
+#define IDC_RS_VISIBLE          1503
+#define IDC_RS_VISLABEL         1504
+#define IDC_RS_VISNOTE          1505
+#define IDC_RS_EXLIST           1506
+#define IDC_RS_EXADD            1507
+#define IDC_RS_EXDEL            1508
+#define IDC_RS_LOG              1509
+#define IDC_RS_NOW              1510
+#define IDC_RS_EXLABEL          1511
+#define IDC_RS_LOGLABEL         1512

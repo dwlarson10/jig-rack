@@ -73,6 +73,7 @@ void settings_defaults(Settings *s)
     s->dlAllMonitors = 1;
     s->dlCount = 20;
     s->nextAppId = 1;
+    s->rsVisible = 50;
     s->ruleCount = 0;                       /* no hot corners until you add one */
 }
 
@@ -125,6 +126,20 @@ void settings_load(Settings *s)
     if (s->dlCount > 100) s->dlCount = 100;
     get_str(L"Downloads", L"Sort", v, 64);
     s->dlSort = find_key(v, SORT_KEYS, DL_SORTS, DL_SORT_ADDED);
+
+    s->rsOn = get_int(L"Rescue", L"On", 0) != 0;
+    s->rsAsk = get_int(L"Rescue", L"Ask", 0) != 0;
+    s->rsVisible = get_int(L"Rescue", L"Visible", 50);
+    if (s->rsVisible < 10) s->rsVisible = 10;
+    if (s->rsVisible > 500) s->rsVisible = 500;
+    s->rsExCount = get_int(L"Rescue", L"Excluded", 0);
+    if (s->rsExCount < 0) s->rsExCount = 0;
+    if (s->rsExCount > 16) s->rsExCount = 16;
+    for (int i = 0; i < s->rsExCount; i++) {
+        wchar_t key[32];
+        swprintf_s(key, 32, L"Exclude%d", i + 1);
+        get_str(L"Rescue", key, s->rsExclude[i], MAX_PATH);
+    }
 
     s->appCount = get_int(L"Workspace", L"Count", 0);
     if (s->appCount < 0) s->appCount = 0;
@@ -254,6 +269,16 @@ BOOL settings_save(const Settings *s)
     ok &= put(L"Downloads", L"Folder", s->dlFolder);
     ok &= put_int(L"Downloads", L"Count", s->dlCount);
     ok &= put(L"Downloads", L"Sort", SORT_KEYS[s->dlSort]);
+    WritePrivateProfileStringW(L"Rescue", NULL, NULL, g_file);         /* rewritten whole: no stale exclusions */
+    ok &= put_int(L"Rescue", L"On", s->rsOn);
+    ok &= put_int(L"Rescue", L"Ask", s->rsAsk);
+    ok &= put_int(L"Rescue", L"Visible", s->rsVisible);
+    ok &= put_int(L"Rescue", L"Excluded", s->rsExCount);
+    for (int i = 0; i < s->rsExCount; i++) {
+        wchar_t key[32];
+        swprintf_s(key, 32, L"Exclude%d", i + 1);
+        ok &= put(L"Rescue", key, s->rsExclude[i]);
+    }
     ok &= put_int(L"Workspace", L"Count", s->appCount);
     ok &= put_int(L"Workspace", L"NextId", s->nextAppId);
     for (int i = 0; i < MAX_APPS; i++) {

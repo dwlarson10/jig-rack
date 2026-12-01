@@ -720,6 +720,9 @@ static void test_settings_file(void)
     wcscpy_s(a.dlFolder, MAX_PATH, L"D:\\T\x00e9l\x00e9chargements");
     a.dlCount = 35;
     a.dlSort = DL_SORT_KIND;
+    a.rsOn = 1; a.rsAsk = 1; a.rsVisible = 80; a.rsExCount = 2;
+    wcscpy_s(a.rsExclude[0], MAX_PATH, L"C:\\Windows\\notepad.exe");
+    wcscpy_s(a.rsExclude[1], MAX_PATH, L"D:\\Caf\x00e9\\app.exe");
     a.appCount = 2;
     wcscpy_s(a.apps[0].name, 64, L"Outlook");
     wcscpy_s(a.apps[0].command, ARRAYSIZE(a.apps[0].command), L"shell:AppsFolder\\Microsoft.OutlookForWindows_8wekyb3d8bbwe!Microsoft.OutlookforWindows");
@@ -765,7 +768,9 @@ static void test_settings_file(void)
                 wcscmp(a.deviceName, b.deviceName) == 0 && a.showMeter == b.showMeter && a.ruleCount == b.ruleCount &&
                 a.lowPercent == b.lowPercent && a.dlButton == b.dlButton && a.dlAllMonitors == b.dlAllMonitors &&
                 !wcscmp(a.dlIcon, b.dlIcon) && !wcscmp(a.dlFolder, b.dlFolder) && a.dlCount == b.dlCount &&
-                a.dlSort == b.dlSort && a.appCount == b.appCount &&
+                a.dlSort == b.dlSort && a.appCount == b.appCount && a.rsOn == b.rsOn && a.rsAsk == b.rsAsk &&
+                a.rsVisible == b.rsVisible && a.rsExCount == b.rsExCount &&
+                memcmp(a.rsExclude, b.rsExclude, a.rsExCount * sizeof a.rsExclude[0]) == 0 &&
                 memcmp(a.apps, b.apps, a.appCount * sizeof(App)) == 0 && a.nextAppId == b.nextAppId &&
                 a.layoutCount == b.layoutCount && memcmp(a.layouts, b.layouts, a.layoutCount * sizeof(Layout)) == 0 &&
                 memcmp(a.rules, b.rules, sizeof a.rules) == 0;
@@ -777,6 +782,7 @@ static void test_settings_file(void)
     DeleteFileW(tmp);
     settings_load(&b);
     EXPECT(b.mouseType == MOUSE_NONE && b.ruleCount == 0 && b.lowPercent == 20 && b.appCount == 0 && b.layoutCount == 0 &&
+           !b.rsOn && !b.rsAsk && b.rsVisible == 50 && b.rsExCount == 0 &&
            !b.dlButton && b.dlAllMonitors && b.dlCount == 20 && b.dlSort == DL_SORT_ADDED && !b.dlIcon[0] && !b.dlFolder[0],
            "no settings file: the defaults (nothing set up: no hot corners, no Downloads button, no apps)");
     settings_use_file(old);
@@ -971,6 +977,29 @@ static void test_workspace(void)
     EXPECT(workspace_find_layout(cur, 2) == -1, "workspace: a rotated monitor is a different setup");
 }
 
+/* Off-screen rescue: when a title bar can be grabbed, and where a lost window goes. */
+static void test_rescue(void)
+{
+    RECT works[2] = { { 0, 0, 3840, 2292 }, { 0, -2160, 3840, -72 } };   /* laptop, and the big one above it */
+    RECT band = { 3900, 100, 5000, 140 };                             /* right of both */
+    EXPECT(!rescue_reachable(&band, works, 2, 75), "rescue: a title bar right of every monitor is out of reach");
+    SetRect(&band, 3790, 100, 5000, 140);                             /* 50 px on the laptop */
+    EXPECT(!rescue_reachable(&band, works, 2, 75) && rescue_reachable(&band, works, 2, 50),
+           "rescue: 50 px of title bar on a monitor is enough for 50, not for 75");
+    SetRect(&band, 100, -60, 900, -20);                               /* in the gap under the big one's taskbar */
+    EXPECT(!rescue_reachable(&band, works, 2, 50), "rescue: a title bar behind a taskbar is out of reach");
+    SetRect(&band, 100, -100, 900, -60);
+    EXPECT(rescue_reachable(&band, works, 2, 50), "rescue: on the big monitor above: reachable");
+    RECT r, frame = { 4200, 300, 5400, 1100 };
+    rescue_target(&frame, &works[0], &r);
+    EXPECT(r.left == 2640 && r.top == 300 && r.right == 3840 && r.bottom == 1100,
+           "rescue: moved back keeping its size and height, against the right edge");
+    SetRect(&frame, -500, -5000, 4500, -4000);                        /* wider than the monitor, far above */
+    rescue_target(&frame, &works[1], &r);
+    EXPECT(r.left == 0 && r.top == -2160 && r.right == 3840 && r.bottom == -1160,
+           "rescue: wider than the monitor: cut to its width, at its top");
+}
+
 int hotcorner_selftest(void)
 {
     Settings saved = g_set;
@@ -985,6 +1014,7 @@ int hotcorner_selftest(void)
     test_media();
     test_downloads();
     test_workspace();
+    test_rescue();
     trace("selftest done: %d failure(s)", g_fails);
     g_set = saved;
     return g_fails;

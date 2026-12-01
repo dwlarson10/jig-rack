@@ -147,17 +147,39 @@ visible edge lines up with the target (Windows' invisible resize borders are all
 running as administrator can't be moved by Jig Rack; the log says so. If an app doesn't open in time, a
 notification says which.
 
+### Off-screen rescue
+
+A window sometimes ends up with its title bar off every monitor (after docking or undocking, or a change of monitor
+layout), so it can't be dragged back. With this on, Jig Rack spots such windows and moves them onto the nearest
+monitor: the same size unless it's bigger than the monitor, as close to where it was as fits.
+
+Turn it on in **Settings → Off-screen**:
+
+- **Move them back automatically**, or **Tell me first**: a notification names them, and clicking it moves them.
+- **Keep at least** so many pixels of the title bar on a monitor (50 unless you change it; at 100% scaling, more on
+  scaled monitors). Less than that counts as out of reach. A title bar behind a taskbar counts as out of reach too.
+- **Leave these apps alone**: **+** adds one from an open window or a program file (matched by its file name, so
+  it survives the app's updates).
+- **Recently moved back** lists what it did; **Rescue now** does it at once. The tray menu has **Rescue off-screen
+  windows** too, which works even when the automatic rescue is off.
+
+What counts: windows a person uses (titled, unowned app windows, or dialogs with a title bar). Not tool windows,
+windows on another virtual desktop (cloaked), Jig Rack's own, or maximized ones. A minimized window isn't on screen,
+so the place it will be restored to is checked instead, and fixed while it stays minimized. It checks when the
+monitors change (after a moment, once the layout settles), when a window is shown, moved or restored, and once a
+minute. A window it can't move (an app running as administrator) is tried twice, then left; the log says so.
+
 ## Tray menu and settings
 
 The tray icon is the Jig Rack icon (a workshop pegboard with a wrench and a screwdriver), or the mouse battery
-meter if you've chosen to show it. Right-click it for **Launch workspace** (once there are apps on the Workspace tab), **Eject** (one item per
-removable drive), **Settings…** and **Exit** (double-clicking the icon opens Settings too).
+meter if you've chosen to show it. Right-click it for **Launch workspace** (once there are apps on the Workspace tab), **Rescue off-screen windows**,
+**Eject** (one item per removable drive), **Settings…** and **Exit** (double-clicking the icon opens Settings too).
 
 **Settings** opens a window with a tab for each jig; its bottom-left corner shows the version (for example
 "Jig Rack 1.2.0"). Every change is saved and takes effect at once; there's
 nothing to apply and no restart. The settings live in `%APPDATA%\Jig Rack\settings.ini` (UTF-16, written by the
-window). With no settings file nothing is set up: no mouse is chosen, there are no hot corners, no Downloads button
-and no workspace apps.
+window). With no settings file nothing is set up: no mouse is chosen, there are no hot corners, no Downloads button,
+no workspace apps, and the off-screen rescue is off.
 
 Only one copy runs at a time. If Explorer restarts, the icon comes back on its own.
 
@@ -185,6 +207,7 @@ builds again.
 | `src\media.c` | The eject media jig |
 | `src\downloads.c` | The Downloads jig: the taskbar buttons, the panel and the right-click menu |
 | `src\workspace.c` | The Workspace jig: starting the apps and placing their windows |
+| `src\rescue.c` | The off-screen rescue |
 | `src\version.h` | The version (also in `src\jigrack.manifest`); a release zip is named `JigRack-<version>.zip` |
 | `src\icons.c` | The tray icons (GDI+), previews and the `.ico` |
 
@@ -205,13 +228,14 @@ ran) `HKCU\Software\JigRack`.
 
 | Command | What it does |
 |---|---|
-| `JigRack.exe --selftest <log file>` | Runs the hot corner rules on scripted cursor timelines against your real monitor layout, a settings-file round trip, the eject menu's text, the Downloads panel's choice and order of items (in a scratch folder) and where each Workspace position puts a window, where a drop snaps and which saved monitor setup matches, and writes the results to the log. Never acts. Expect `0 failure(s)`. |
+| `JigRack.exe --selftest <log file>` | Runs the hot corner rules on scripted cursor timelines against your real monitor layout, a settings-file round trip, the eject menu's text, the Downloads panel's choice and order of items (in a scratch folder) and where each Workspace position puts a window, where a drop snaps and which saved monitor setup matches, when a title bar is out of reach and where a lost window goes, and writes the results to the log. Never acts. Expect `0 failure(s)`. |
 | `JigRack.exe --preview <folder>` | Writes the tray icons and the countdown overlay (with and without the battery warning) as PNGs and exits. |
 | `JigRack.exe --demo-countdown` | Shows the countdown at the first rule's corner, without any action. |
 | `JigRack.exe --snap-settings <folder>` | Opens the Settings window off-screen and saves each tab as a PNG. |
 | `JigRack.exe --devices <log file>` | Lists the Logitech mice found (receiver, slot, name, type, battery) in the log. |
 | `JigRack.exe --media <log file>` | Lists the drives the tray menu would offer to eject, in the log. Never ejects. |
 | `JigRack.exe --downloads <command>` | What the Downloads button's right-click menu runs: `sort-name`, `sort-kind`, `sort-added`, `sort-modified`, `open` or `settings`, passed to the running copy. |
+| `JigRack.exe --offscreen <log file>` | Lists the windows the rescue would move, and where to, in the log. Moves nothing. |
 | `JigRack.exe --exit` | Closes the running copy cleanly. |
 | `JigRack.exe --write-ico <file>` | Writes the Jig Rack icon as a multi-size `.ico`. |
 | `--settings <file>` | With any of the above (or none): use that settings file instead of the one in `%APPDATA%`. |
