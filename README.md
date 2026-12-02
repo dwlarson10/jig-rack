@@ -82,8 +82,11 @@ one. With nothing to eject the menu is just Settings and Exit. A notification sa
 each disk that couldn't be ejected, why: usually a program with a file open on it, named when Windows says which
 (for example "F: SanDisk Ultra: in use by notepad.exe"). The other disks are still ejected.
 
-- A disk with several drive letters is one entry, since ejecting it removes them all. The Windows drive and
-  internal disks are never listed, and nor is an empty card reader.
+- The list is what "Safely Remove Hardware" offers, plus a card in a built-in reader. It comes from Windows' device
+  list, not the drive letters, so a disk with no letter (formatted for a Mac, say: **Eject Samsung PSSD T7
+  (2.0 TB)**) and an empty drive that can be unplugged (a USB floppy drive) are listed too. A disk with several drive
+  letters is one entry, since ejecting it removes them all. The Windows drive and internal disks are never listed,
+  and nor is an empty built-in card reader.
 - Ejecting asks Windows to remove the device, just as "Safely Remove Hardware" does, so Windows makes sure nothing
   has a file open and flushes the drive first. A card in a built-in reader is dismounted and its media ejected,
   leaving the reader. It runs in the background and retries for a moment if a file was only just closed.

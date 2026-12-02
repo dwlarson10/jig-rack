@@ -265,7 +265,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show_cmd)
         int n = media_list(d, MAX_DRIVES);
         trace("found %d removable drive(s)", n);
         for (int i = 0; i < n; i++)
-            trace("  disk %lu: %ls  [%ls]%s", d[i].devNum, d[i].label, d[i].letters, d[i].removable ? " removable" : "");
+            trace("  %s %lu: [%ls] %ls, %llu bytes%s  %ls", d[i].floppy ? "floppy" : "disk", d[i].devNum, d[i].letters,
+                  d[i].product, d[i].bytes, d[i].removable ? ", removable media" : "", d[i].instance);   /* the label's dash isn't ASCII */
         CloseHandle(g_log);
         return 0;
     }

@@ -799,6 +799,16 @@ static void test_media(void)
     d.bytes = 31914983424ULL;
     media_label(&d);
     EXPECT(wcscmp(d.label, L"Eject &F:, G: \x2014 R&&D Stick (32 GB)") == 0, "eject menu text: two letters, '&' doubled");
+    ZeroMemory(&d, sizeof d);
+    wcscpy_s(d.product, 100, L"Samsung PSSD T7");
+    d.bytes = 2000398934016ULL;
+    media_label(&d);
+    EXPECT(wcscmp(d.label, L"Eject &Samsung PSSD T7 (2.0 TB)") == 0, "eject menu text: a disk with no drive letter");
+    ZeroMemory(&d, sizeof d);
+    wcscpy_s(d.letters, 80, L"A:");
+    wcscpy_s(d.product, 100, L"NEC USB UF000x");
+    media_label(&d);
+    EXPECT(wcscmp(d.label, L"Eject &A: \x2014 NEC USB UF000x") == 0, "eject menu text: an empty drive, no size");
     /* the notification after an eject: every disk that wasn't ejected, with why */
     Drive dd[3];
     ZeroMemory(dd, sizeof dd);
@@ -825,6 +835,12 @@ static void test_media(void)
     media_report(&dd[1], &ok3[1], &why3[1], 1, &r);
     EXPECT(!r.ok && !wcscmp(r.text, L"F: SanDisk Ultra couldn't be ejected: in use by notepad.exe. Close it and try again."),
            "eject report: one disk, a sentence");
+    dd[2].letters[0] = 0;
+    wcscpy_s(dd[2].product, 100, L"PSSD T7");
+    ok3[0] = TRUE; ok3[1] = FALSE; ok3[2] = TRUE;
+    media_report(dd, ok3, why3, 3, &r);
+    EXPECT(!wcscmp(r.text, L"Ejected E:, PSSD T7.\nF: SanDisk Ultra: in use by notepad.exe. Close it and try again."),
+           "eject report: a disk with no letter is named by its product");
     ok3[0] = ok3[1] = ok3[2] = TRUE;
     media_report(dd, ok3, why3, 3, &r);
     EXPECT(r.ok && !wcscmp(r.title, L"Safe to remove") && !wcscmp(r.text, L"All 3 disks can be removed now."),

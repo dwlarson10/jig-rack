@@ -1,9 +1,11 @@
 /* Jig Rack -- the eject media jig.
  * Copyright (C) 2026 Jon Raiford. GPL-3.0-or-later; see LICENSE.
  *
- * The tray menu lists the drives that can be safely removed, each as its own "Eject" item: removable drives (USB sticks, memory
- * cards) and USB, FireWire or SD-attached disks. Each disk is one entry, with all of its drive letters, since
- * removing it removes them all. Ejecting is what "Safely Remove Hardware" does: ask Windows (Plug and Play) to
+ * The tray menu lists the disks that can be safely removed, each as its own "Eject" item: what Windows' "Safely
+ * Remove Hardware" offers (USB sticks and disks, card readers and floppy drives that can be unplugged), and a card
+ * in a built-in reader. They come from Windows' device list, not the drive letters, so a disk with no letter (one
+ * formatted for a Mac, or not at all) and an empty drive are listed too. Each disk is one entry, with all of its
+ * drive letters, since removing it removes them all. Ejecting is what "Safely Remove Hardware" does: ask Windows (Plug and Play) to
  * eject the disk's removable device, which first makes sure nothing has a file open on it and flushes it. A card in
  * a built-in reader, where the reader itself stays, is dismounted and its media ejected instead.
  * Ejecting runs on a worker thread (it can take a few seconds) and reports back with a notification: which disks
@@ -34,16 +36,19 @@ static BOOL device_number(HANDLE h, STORAGE_DEVICE_NUMBER *n)
     return DeviceIoControl(h, IOCTL_STORAGE_GET_DEVICE_NUMBER, NULL, 0, n, sizeof *n, &got, NULL);
 }
 
-/* The disk's bus type and "vendor product" name, from the storage device descriptor. */
-static int disk_describe(HANDLE h, wchar_t *name, int cch)
+/* The disk's bus type, "vendor product" name and whether its media is removable, from the storage device
+   descriptor. */
+static int disk_describe(HANDLE h, wchar_t *name, int cch, BOOL *removableMedia)
 {
     STORAGE_PROPERTY_QUERY q = { StorageDeviceProperty, PropertyStandardQuery };
     BYTE buf[1024];
     DWORD got;
     name[0] = 0;
+    *removableMedia = FALSE;
     if (!DeviceIoControl(h, IOCTL_STORAGE_QUERY_PROPERTY, &q, sizeof q, buf, sizeof buf, &got, NULL) ||
         got < sizeof(STORAGE_DEVICE_DESCRIPTOR)) return BusTypeUnknown;
     const STORAGE_DEVICE_DESCRIPTOR *d = (const STORAGE_DEVICE_DESCRIPTOR *)buf;
+    *removableMedia = d->RemovableMedia;
     char text[200] = "";
     DWORD offs[2] = { d->VendorIdOffset, d->ProductIdOffset };
     for (int k = 0; k < 2; k++) {
@@ -70,107 +75,155 @@ static void format_size(ULONGLONG bytes, wchar_t *out, int cch)
     else swprintf_s(out, cch, L"%.0f MB", bytes / 1e6);
 }
 
-/* Menu text: "Eject &E: BACKUP - Samsung PSSD T7 (1.0 TB)"; '&' in a label is doubled so it isn't an accelerator. */
+/* Menu text: "Eject &E: BACKUP - Samsung PSSD T7 (1.0 TB)", or with no drive letter "Eject &Samsung PSSD T7 (2.0 TB)";
+   no size when there's no media in it. '&' in a label is doubled so it isn't an accelerator. */
 void media_label(Drive *d)
 {
-    wchar_t t[200] = L"Eject ", *p = t + 6;
-    for (const wchar_t *s = d->letters; *s && p < t + 190; s++) {
-        if (s == d->letters) *p++ = L'&';
-        *p++ = *s;
+    wchar_t t[200] = L"Eject &";
+    if (d->letters[0]) {
+        wcscat_s(t, 200, d->letters);
+        if (d->volume[0]) { wcscat_s(t, 200, L" "); wcscat_s(t, 200, d->volume); }
+        if (d->product[0]) { wcscat_s(t, 200, L" \x2014 "); wcscat_s(t, 200, d->product); }
+    } else {
+        wcscat_s(t, 200, d->product[0] ? d->product : L"disk");
     }
-    *p = 0;
-    if (d->volume[0]) { wcscat_s(t, 200, L" "); wcscat_s(t, 200, d->volume); }
-    if (d->product[0]) { wcscat_s(t, 200, L" \x2014 "); wcscat_s(t, 200, d->product); }
-    wchar_t size[32];
-    format_size(d->bytes, size, 32);
-    swprintf_s(d->label, ARRAYSIZE(d->label), L"%s (%s)", t, size);
-    /* double any '&' after the accelerator (the one just before the first letter, at index 6) */
-    wchar_t out[ARRAYSIZE(d->label)];
-    int o = 0;
-    for (int i = 0; d->label[i] && o < (int)ARRAYSIZE(out) - 2; i++) {
-        out[o++] = d->label[i];
-        if (d->label[i] == L'&' && i != 6) out[o++] = L'&';
+    if (d->bytes) {
+        wchar_t size[32];
+        format_size(d->bytes, size, 32);
+        wcscat_s(t, 200, L" (");
+        wcscat_s(t, 200, size);
+        wcscat_s(t, 200, L")");
     }
-    out[o] = 0;
-    wcscpy_s(d->label, ARRAYSIZE(d->label), out);
+    int o = 0;                                         /* double every '&' but the accelerator, at index 6 */
+    for (int i = 0; t[i] && o < (int)ARRAYSIZE(d->label) - 2; i++) {
+        d->label[o++] = t[i];
+        if (t[i] == L'&' && i != 6) d->label[o++] = L'&';
+    }
+    d->label[o] = 0;
 }
 
+/* How a notification names a disk: "E: Samsung PSSD T7", or just one of the two. */
+static void disk_name(const Drive *d, wchar_t *out, int cch)
+{
+    swprintf_s(out, cch, L"%s%s%s", d->letters, d->letters[0] && d->product[0] ? L" " : L"", d->product);
+    if (!out[0]) wcscpy_s(out, cch, L"The disk");
+}
+
+/* The nearest device from the disk up (at most 4 levels) that Windows can remove, the one "Safely Remove Hardware"
+   ejects: usually the USB mass storage device. 0 for an internal disk or a built-in card reader. */
+static DEVINST removable_node(DEVINST node)
+{
+    for (int depth = 0; depth < 4 && node; depth++) {
+        ULONG caps = 0, len = sizeof caps;
+        if (CM_Get_DevNode_Registry_PropertyW(node, CM_DRP_CAPABILITIES, NULL, &caps, &len, 0) == CR_SUCCESS &&
+            (caps & CM_DEVCAP_REMOVABLE)) return node;
+        DEVINST parent;
+        if (CM_Get_Parent(&parent, node, 0) != CR_SUCCESS) break;
+        node = parent;
+    }
+    return 0;
+}
+
+/* "NEC USB UF000x USB Device" -> "NEC USB UF000x": a name when the disk doesn't give one. */
+static void friendly_name(HDEVINFO set, SP_DEVINFO_DATA *dev, wchar_t *out, int cch)
+{
+    out[0] = 0;
+    if (!SetupDiGetDeviceRegistryPropertyW(set, dev, SPDRP_FRIENDLYNAME, NULL, (BYTE *)out, cch * sizeof(wchar_t), NULL)) return;
+    static const wchar_t *tails[] = { L" USB Device", L" SCSI Disk Device" };
+    for (int i = 0; i < 2; i++) {
+        size_t n = wcslen(out), t = wcslen(tails[i]);
+        if (n > t && !_wcsicmp(out + n - t, tails[i])) out[n - t] = 0;
+    }
+}
+
+/* The disks Windows' device list has (disks and floppy drives), kept when Windows can remove them, or when there's
+   media in one on USB, FireWire or SD or with removable media (a card in a built-in reader); never the Windows disk.
+   Then the drive letters, matched to their disks, with the volume label when a disk has one volume. */
 int media_list(Drive *out, int max)
 {
     int n = 0;
+    STORAGE_DEVICE_NUMBER sys = { 0, (DWORD)-1, 0 };
     wchar_t windir[MAX_PATH] = L"C";
     GetWindowsDirectoryW(windir, MAX_PATH);
-    DWORD mask = GetLogicalDrives();
+    HANDLE h = open_volume(windir[0], 0);
+    if (h != INVALID_HANDLE_VALUE) { device_number(h, &sys); CloseHandle(h); }
+    static const GUID *kinds[2] = { &GUID_DEVINTERFACE_DISK, &GUID_DEVINTERFACE_FLOPPY };
+    for (int g = 0; g < 2; g++) {
+        HDEVINFO set = SetupDiGetClassDevsW(kinds[g], NULL, NULL, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
+        if (set == INVALID_HANDLE_VALUE) continue;
+        SP_DEVICE_INTERFACE_DATA ifd = { sizeof ifd };
+        for (DWORD i = 0; n < max && SetupDiEnumDeviceInterfaces(set, NULL, kinds[g], i, &ifd); i++) {
+            BYTE buf[1024];
+            SP_DEVICE_INTERFACE_DETAIL_DATA_W *det = (SP_DEVICE_INTERFACE_DETAIL_DATA_W *)buf;
+            det->cbSize = sizeof *det;
+            SP_DEVINFO_DATA dev = { sizeof dev };
+            if (!SetupDiGetDeviceInterfaceDetailW(set, &ifd, det, sizeof buf, NULL, &dev)) continue;
+            h = CreateFileW(det->DevicePath, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+            if (h == INVALID_HANDLE_VALUE) { trace("media: can't open %ls (error %lu)", det->DevicePath, GetLastError()); continue; }
+            STORAGE_DEVICE_NUMBER num = { 0 };
+            wchar_t product[100];
+            BOOL removableMedia, ok = device_number(h, &num);
+            int bus = disk_describe(h, product, 100, &removableMedia);
+            DWORD got;
+            BOOL media = DeviceIoControl(h, IOCTL_STORAGE_CHECK_VERIFY2, NULL, 0, NULL, 0, &got, NULL);
+            DISK_GEOMETRY_EX geo;
+            ULONGLONG bytes = media && DeviceIoControl(h, IOCTL_DISK_GET_DRIVE_GEOMETRY_EX, NULL, 0, &geo, sizeof geo, &got, NULL)
+                              ? (ULONGLONG)geo.DiskSize.QuadPart : 0;
+            CloseHandle(h);
+            trace("media: %ls: number %s %lu/%lu, bus %d, media %d, removable media %d, removable device %d", det->DevicePath,
+                  ok ? "ok" : "none", num.DeviceType, num.DeviceNumber, bus, media, removableMedia, removable_node(dev.DevInst) != 0);
+            if (!ok || (g == 0 && num.DeviceType == sys.DeviceType && num.DeviceNumber == sys.DeviceNumber)) continue;
+            BOOL external = bus == BusTypeUsb || bus == BusType1394 || bus == BusTypeSd || bus == BusTypeMmc;
+            if (!removable_node(dev.DevInst) && !(media && (external || removableMedia))) continue;
+            Drive *d = &out[n++];
+            ZeroMemory(d, sizeof *d);
+            d->devType = num.DeviceType;
+            d->devNum = num.DeviceNumber;
+            d->removable = removableMedia;
+            d->floppy = g == 1;
+            d->bytes = bytes;
+            if (product[0]) wcscpy_s(d->product, ARRAYSIZE(d->product), product);
+            else friendly_name(set, &dev, d->product, ARRAYSIZE(d->product));
+            CM_Get_Device_IDW(dev.DevInst, d->instance, ARRAYSIZE(d->instance), 0);
+        }
+        SetupDiDestroyDeviceInfoList(set);
+    }
+    DWORD mask = GetLogicalDrives();                   /* the letters: each volume on one of those disks */
     for (int i = 0; i < 26; i++) {
         if (!(mask & (1u << i))) continue;
         wchar_t letter = (wchar_t)(L'A' + i), root[4] = { letter, L':', L'\\', 0 };
-        if (towupper(windir[0]) == letter) continue;                  /* never the Windows drive */
         UINT type = GetDriveTypeW(root);
         if (type != DRIVE_REMOVABLE && type != DRIVE_FIXED) continue;
-        HANDLE h = open_volume(letter, 0);
+        h = open_volume(letter, 0);
         if (h == INVALID_HANDLE_VALUE) continue;
         STORAGE_DEVICE_NUMBER num;
-        wchar_t product[100];
         BOOL ok = device_number(h, &num);
-        int bus = disk_describe(h, product, 100);
         CloseHandle(h);
-        if (!ok) continue;
-        if (type == DRIVE_FIXED && bus != BusTypeUsb && bus != BusType1394 && bus != BusTypeSd && bus != BusTypeMmc)
-            continue;                                                 /* an internal disk */
-        wchar_t volume[MAX_PATH + 1] = L"";
-        ULARGE_INTEGER total = {0};
-        if (!GetVolumeInformationW(root, volume, MAX_PATH + 1, NULL, NULL, NULL, NULL, 0)) continue;  /* no media */
-        GetDiskFreeSpaceExW(root, NULL, &total, NULL);
-        int k;
-        for (k = 0; k < n; k++)
-            if (out[k].devType == num.DeviceType && out[k].devNum == num.DeviceNumber) break;
-        if (k == n) {
-            if (n == max) continue;
-            ZeroMemory(&out[n], sizeof out[n]);
-            out[n].devType = num.DeviceType;
-            out[n].devNum = num.DeviceNumber;
-            out[n].removable = type == DRIVE_REMOVABLE;
-            wcscpy_s(out[n].product, ARRAYSIZE(out[n].product), product);
-            wcscpy_s(out[n].volume, ARRAYSIZE(out[n].volume), volume);
-            n++;
-        } else {
-            out[k].volume[0] = 0;                                     /* several volumes: no one label fits */
+        wchar_t dos[3] = { letter, L':', 0 }, target[MAX_PATH] = L"";
+        QueryDosDeviceW(dos, target, MAX_PATH);
+        BOOL floppy = !_wcsnicmp(target, L"\\Device\\Floppy", 14);   /* a floppy's numbers are its own */
+        for (int k = 0; ok && k < n; k++) {
+            Drive *d = &out[k];
+            if (d->floppy != floppy || d->devType != num.DeviceType || d->devNum != num.DeviceNumber) continue;
+            wchar_t volume[MAX_PATH + 1] = L"";
+            GetVolumeInformationW(root, volume, MAX_PATH + 1, NULL, NULL, NULL, NULL, 0);
+            if (d->letters[0]) {
+                wcscat_s(d->letters, ARRAYSIZE(d->letters), L", ");
+                d->volume[0] = 0;                      /* several volumes: no one label fits */
+            } else {
+                wcsncpy_s(d->volume, ARRAYSIZE(d->volume), volume, _TRUNCATE);
+            }
+            wchar_t l[3] = { letter, L':', 0 };
+            wcscat_s(d->letters, ARRAYSIZE(d->letters), l);
+            d->letterMask |= 1u << i;
+            break;
         }
-        Drive *d = &out[k];
-        if (d->letters[0]) wcscat_s(d->letters, ARRAYSIZE(d->letters), L", ");
-        wchar_t l[3] = { letter, L':', 0 };
-        wcscat_s(d->letters, ARRAYSIZE(d->letters), l);
-        d->letterMask |= 1u << i;
-        d->bytes += total.QuadPart;
     }
     for (int k = 0; k < n; k++) media_label(&out[k]);
     return n;
 }
 
 /* ---------------------------------------------------------------- ejecting ------------------------------------ */
-
-/* The disk's device node: the disk interface whose device number matches. */
-static DEVINST disk_devinst(const Drive *d)
-{
-    DEVINST found = 0;
-    HDEVINFO set = SetupDiGetClassDevsW(&GUID_DEVINTERFACE_DISK, NULL, NULL, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
-    if (set == INVALID_HANDLE_VALUE) return 0;
-    SP_DEVICE_INTERFACE_DATA ifd = { sizeof ifd };
-    for (DWORD i = 0; !found && SetupDiEnumDeviceInterfaces(set, NULL, &GUID_DEVINTERFACE_DISK, i, &ifd); i++) {
-        BYTE buf[1024];
-        SP_DEVICE_INTERFACE_DETAIL_DATA_W *det = (SP_DEVICE_INTERFACE_DETAIL_DATA_W *)buf;
-        det->cbSize = sizeof *det;
-        SP_DEVINFO_DATA dev = { sizeof dev };
-        if (!SetupDiGetDeviceInterfaceDetailW(set, &ifd, det, sizeof buf, NULL, &dev)) continue;
-        HANDLE h = CreateFileW(det->DevicePath, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
-        if (h == INVALID_HANDLE_VALUE) continue;
-        STORAGE_DEVICE_NUMBER num;
-        if (device_number(h, &num) && num.DeviceType == d->devType && num.DeviceNumber == d->devNum) found = dev.DevInst;
-        CloseHandle(h);
-    }
-    SetupDiDestroyDeviceInfoList(set);
-    return found;
-}
 
 /* "\Device\HarddiskVolume3\Windows\System32\notepad.exe" (or a plain path) -> "notepad.exe" */
 void media_program_name(const wchar_t *path, wchar_t *out, int cch)
@@ -264,20 +317,15 @@ static BOOL eject_media_only(const Drive *d, wchar_t *why, int cch)
 BOOL media_eject(const Drive *d, wchar_t *why, int cch)
 {
     why[0] = 0;
-    DEVINST disk = disk_devinst(d);
-    if (!disk) { wcscpy_s(why, cch, L"it's no longer connected."); return FALSE; }
-    /* The nearest device, from the disk up, that Windows can remove (usually the USB mass storage device). */
-    DEVINST node = disk, target = 0;
-    for (int depth = 0; depth < 4 && node; depth++) {
-        ULONG caps = 0, len = sizeof caps;
-        if (CM_Get_DevNode_Registry_PropertyW(node, CM_DRP_CAPABILITIES, NULL, &caps, &len, 0) == CR_SUCCESS &&
-            (caps & CM_DEVCAP_REMOVABLE)) { target = node; break; }
-        DEVINST parent;
-        if (CM_Get_Parent(&parent, node, 0) != CR_SUCCESS) break;
-        node = parent;
+    DEVINST disk = 0;
+    if (CM_Locate_DevNodeW(&disk, (DEVINSTID_W)d->instance, CM_LOCATE_DEVNODE_NORMAL) != CR_SUCCESS || !disk) {
+        wcscpy_s(why, cch, L"it's no longer connected.");
+        return FALSE;
     }
+    DEVINST target = removable_node(disk);
     if (!target) {
-        trace("eject %ls: no removable device above the disk; ejecting the media", d->letters);
+        trace("eject %ls: no removable device above the disk; ejecting the media", d->instance);
+        if (!d->letterMask) { wcscpy_s(why, cch, L"it has no drive letter, so its card can't be ejected from here."); return FALSE; }
         return eject_media_only(d, why, cch);
     }
     PNP_VETO_TYPE veto = PNP_VetoTypeUnknown;
@@ -288,7 +336,7 @@ BOOL media_eject(const Drive *d, wchar_t *why, int cch)
         veto = PNP_VetoTypeUnknown;
         name[0] = 0;
         CONFIGRET cr = CM_Request_Device_EjectW(target, &veto, name, MAX_PATH, 0);
-        trace("eject %ls: CM_Request_Device_Eject -> cr %lu, veto %d %ls", d->letters, cr, (int)veto, name);
+        trace("eject %ls: CM_Request_Device_Eject -> cr %lu, veto %d %ls", d->instance, cr, (int)veto, name);
         if (cr == CR_SUCCESS && veto == PNP_VetoTypeUnknown) return TRUE;
         Sleep(500);
     }
@@ -313,33 +361,34 @@ void media_report(const Drive *d, const BOOL *ok, wchar_t (*why)[200], int n, Ej
     for (int i = 0; i < n; i++) good += ok[i] ? 1 : 0;
     r->ok = good == n;
     r->text[0] = 0;
+    wchar_t name[200];
     if (r->ok) {
         wcscpy_s(r->title, ARRAYSIZE(r->title), L"Safe to remove");
-        if (n == 1) swprintf_s(r->text, ARRAYSIZE(r->text), L"%s%s%s can be removed now.", d[0].letters,
-                               d[0].product[0] ? L" " : L"", d[0].product);
+        disk_name(&d[0], name, 200);
+        if (n == 1) swprintf_s(r->text, ARRAYSIZE(r->text), L"%s can be removed now.", name);
         else swprintf_s(r->text, ARRAYSIZE(r->text), L"All %d disks can be removed now.", n);
         return;
     }
     wcscpy_s(r->title, ARRAYSIZE(r->title), good ? L"Some disks weren't ejected" : L"Not ejected");
     wchar_t t[1024] = L"";
     if (n == 1) {                                                      /* one disk: a sentence */
-        swprintf_s(t, 1024, L"%s%s%s couldn't be ejected: %s", d[0].letters, d[0].product[0] ? L" " : L"",
-                   d[0].product, why[0]);
+        disk_name(&d[0], name, 200);
+        swprintf_s(t, 1024, L"%s couldn't be ejected: %s", name, why[0]);
     } else {                                                           /* "Ejected E:, G:." then a line per failure */
         if (good) {
             wcscat_s(t, 1024, L"Ejected ");
             for (int i = 0, k = 0; i < n; i++) {
                 if (!ok[i]) continue;
                 if (k++) wcscat_s(t, 1024, L", ");
-                wcscat_s(t, 1024, d[i].letters);
+                wcscat_s(t, 1024, d[i].letters[0] ? d[i].letters : d[i].product);
             }
             wcscat_s(t, 1024, L".");
         }
         for (int i = 0; i < n; i++) {
             if (ok[i]) continue;
             wchar_t line[400];
-            swprintf_s(line, 400, L"%s%s%s%s: %s", t[0] ? L"\n" : L"", d[i].letters, d[i].product[0] ? L" " : L"",
-                       d[i].product, why[i]);
+            disk_name(&d[i], name, 200);
+            swprintf_s(line, 400, L"%s%s: %s", t[0] ? L"\n" : L"", name, why[i]);
             wcscat_s(t, 1024, line);
         }
     }
