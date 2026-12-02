@@ -29,6 +29,7 @@
 #define ID_EJECT_ALL 3
 #define ID_WORKSPACE 4
 #define ID_RESCUE    5
+#define ID_DESKTOP   6
 #define ID_EJECT     100                           /* + the drive's index in the menu's list */
 
 /* ---------------------------------------------------------------- log ----------------------------------------- */
@@ -127,6 +128,7 @@ static void tray_menu(HWND hwnd)
         AppendMenuW(m, MF_SEPARATOR, 0, NULL);
     }                                               /* the drives right in the menu: one click to eject */
     AppendMenuW(m, MF_STRING, ID_RESCUE, L"&Rescue off-screen windows");
+    if (desktops_available()) AppendMenuW(m, MF_STRING, ID_DESKTOP, L"&Move window to desktop");
     AppendMenuW(m, MF_SEPARATOR, 0, NULL);
     for (int i = 0; i < nd; i++) AppendMenuW(m, MF_STRING, ID_EJECT + i, drives[i].label);
     if (nd > 1) AppendMenuW(m, MF_STRING, ID_EJECT_ALL, L"Eject &all disks");
@@ -140,6 +142,7 @@ static void tray_menu(HWND hwnd)
     DestroyMenu(m);
     if (cmd == ID_WORKSPACE) workspace_launch(hwnd);
     else if (cmd == ID_RESCUE) rescue_now();
+    else if (cmd == ID_DESKTOP) desktops_pick(g_inst, hwnd);
     else if (cmd == ID_SETTINGS) settings_window_open(g_inst);
     else if (cmd == ID_EXIT) DestroyWindow(hwnd);
     else if (cmd == ID_EJECT_ALL || (cmd >= ID_EJECT && cmd < ID_EJECT + nd)) {
@@ -267,6 +270,27 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show_cmd)
         for (int i = 0; i < n; i++)
             trace("  %s %lu: [%ls] %ls, %llu bytes%s  %ls", d[i].floppy ? "floppy" : "disk", d[i].devNum, d[i].letters,
                   d[i].product, d[i].bytes, d[i].removable ? ", removable media" : "", d[i].instance);   /* the label's dash isn't ASCII */
+        CloseHandle(g_log);
+        return 0;
+    }
+    if (argv && (v = arg_after(argc, argv, L"--desktops")) != NULL) {   /* the desktops and the active window; moves nothing */
+        open_log(v);
+        CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);
+        GUID ids[DESKTOPS_MAX];
+        wchar_t names[DESKTOPS_MAX][64], g[40], label[120];
+        int n = desktops_list(ids, names, DESKTOPS_MAX);
+        trace("%d desktop(s)", n);
+        for (int i = 0; i < n; i++) {
+            StringFromGUID2(&ids[i], g, 40);
+            desktops_menu_label(i + 1, names[i], label, 120);
+            trace("  %ls  %ls", label, g);
+        }
+        HWND w = GetForegroundWindow();
+        DesktopState s;
+        desktops_window_state(w, &s);
+        StringFromGUID2(&s.desktop, g, 40);
+        trace("active window %p: desktop %ls, can move %d, window on all %d, app on all %d (%ls)", (void *)w, g, s.canMove,
+              s.windowPinned, s.appPinned, s.appId);
         CloseHandle(g_log);
         return 0;
     }
