@@ -182,10 +182,13 @@ moved; the log says so.
 Right-click the tray icon and choose **Move window to desktop**. The cursor becomes a crosshair and the window under
 it is outlined in blue; click the one to move (Esc or a right-click cancels). A menu then lists every virtual desktop
 by name, as Task View does (an unnamed one is "Desktop 1" and so on; the window's own desktop is checked), and
-**Show on all desktops**. Choose a desktop and the window goes there; you stay where you are. If the window already
-shows on all desktops, the item is **Stop showing on all desktops** instead, and choosing a desktop takes it off
-all desktops first. When the whole app is on all desktops (Task View's "Show windows from this app on all
-desktops"), stopping it applies to all of that app's windows.
+**Show on all desktops**, ticked when the window is on all of them: choose it to switch that on or off. Choose a
+desktop and the window goes there (off all desktops, if it was on them); you stay where you are.
+
+It changes only the window you picked. To put every window of an app on all desktops, use the app's box on the
+Workspace tab. While a whole app is on all desktops (set there, or in Task View), its windows show everywhere
+whatever is set for each one, so the menu shows **Show on all desktops (set for the whole app)** ticked and greyed,
+and the desktops greyed.
 
 Like the Workspace's all-desktops setting, this uses Explorer's own interfaces, which Windows doesn't document and
 which change between Windows builds (these are 24H2's, checked on build 26300). If Jig Rack can't reach them, the
