@@ -731,6 +731,8 @@ static void test_settings_file(void)
     wcscpy_s(a.apps[1].args, 256, L"--profile-directory=\"Profile 1\"");
     wcscpy_s(a.apps[1].title, 64, L"LabWare 9");
     a.apps[1].id = 7;
+    a.apps[1].allDesktops = TRUE;
+    wcscpy_s(a.apps[1].appId, ARRAYSIZE(a.apps[1].appId), L"Chrome.UserData.Profile1");
     a.nextAppId = 8;
     a.layoutCount = 2;
     wcscpy_s(a.layouts[0].name, 64, L"2026-11-24-1");

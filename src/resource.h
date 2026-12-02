@@ -57,6 +57,7 @@
 #define IDC_WS_BROWSE           1407
 #define IDC_WS_ARGS             1408
 #define IDC_WS_TITLE            1409
+#define IDC_WS_ALLDESKTOPS      1410
 #define IDC_WS_L1               1420
 #define IDC_WS_L2               1421
 #define IDC_WS_L3               1422

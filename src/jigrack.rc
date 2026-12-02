@@ -38,15 +38,15 @@ BEGIN
     END
 END
 
-IDD_SETTINGS DIALOGEX 0, 0, 420, 316
+IDD_SETTINGS DIALOGEX 0, 0, 420, 330
 STYLE DS_SETFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX
 EXSTYLE WS_EX_CONTROLPARENT | WS_EX_APPWINDOW
 CAPTION "Jig Rack Settings"
 FONT 9, "Segoe UI", 400, 0, 0x1
 BEGIN
-    CONTROL         "", IDC_TABS, "SysTabControl32", WS_TABSTOP, 7, 7, 406, 282
-    LTEXT           "", IDC_VERSION, 9, 298, 200, 8
-    DEFPUSHBUTTON   "Close", IDOK, 363, 295, 50, 14
+    CONTROL         "", IDC_TABS, "SysTabControl32", WS_TABSTOP, 7, 7, 406, 296
+    LTEXT           "", IDC_VERSION, 9, 312, 200, 8
+    DEFPUSHBUTTON   "Close", IDOK, 363, 309, 50, 14
 END
 
 IDD_PAGE_MOUSE DIALOGEX 0, 0, 296, 208
@@ -112,7 +112,7 @@ BEGIN
     LTEXT           "Click the button for the newest items: click one to open it, or drag it out. Right-click the button to change the sort order or open the folder.", IDC_DL_NOTE, 7, 132, 282, 26
 END
 
-IDD_PAGE_WORKSPACE DIALOGEX 0, 0, 400, 260
+IDD_PAGE_WORKSPACE DIALOGEX 0, 0, 400, 274
 STYLE DS_SETFONT | DS_CONTROL | WS_CHILD
 EXSTYLE WS_EX_CONTROLPARENT
 FONT 9, "Segoe UI", 400, 0, 0x1
@@ -138,4 +138,5 @@ BEGIN
     EDITTEXT        IDC_WS_ARGS, 60, 224, 333, 12, ES_AUTOHSCROLL
     LTEXT           "&Title contains:", IDC_WS_L3, 7, 242, 50, 8
     EDITTEXT        IDC_WS_TITLE, 60, 240, 333, 12, ES_AUTOHSCROLL
+    AUTOCHECKBOX    "Show on all virtual &desktops (every window of this app)", IDC_WS_ALLDESKTOPS, 60, 257, 333, 10
 END

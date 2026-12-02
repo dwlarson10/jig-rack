@@ -141,6 +141,8 @@ void settings_load(Settings *s)
         get_str(sec, L"Args", a->args, ARRAYSIZE(a->args));
         get_str(sec, L"Match", a->match, ARRAYSIZE(a->match));
         get_str(sec, L"Title", a->title, ARRAYSIZE(a->title));
+        a->allDesktops = get_int(sec, L"AllDesktops", 0) != 0;
+        get_str(sec, L"AppId", a->appId, ARRAYSIZE(a->appId));
     }
     s->layoutCount = get_int(L"Workspace", L"Setups", 0);
     if (s->layoutCount < 0) s->layoutCount = 0;
@@ -267,6 +269,8 @@ BOOL settings_save(const Settings *s)
         ok &= put(sec, L"Args", a->args);
         ok &= put(sec, L"Match", a->match);
         ok &= put(sec, L"Title", a->title);
+        ok &= put_int(sec, L"AllDesktops", a->allDesktops);
+        ok &= put(sec, L"AppId", a->appId);
     }
     ok &= put_int(L"Workspace", L"Setups", s->layoutCount);
     for (int i = 0; i < MAX_LAYOUTS; i++) {

@@ -29,9 +29,11 @@ static BOOL g_filling;                      /* filling controls: ignore their ch
 HWND settings_window(void) { return g_dlg; }
 
 enum { APPLY_MOUSE = 1, APPLY_CORNERS = 2, APPLY_DOWNLOADS = 4 };
+static BOOL g_snapshot;                 /* --snap-settings: showing the real settings, never writing them */
+
 static void save_and_apply(int what)
 {
-    settings_save(&g_set);
+    if (!g_snapshot) settings_save(&g_set);
     if (what & APPLY_MOUSE) mouse_apply();
     if (what & APPLY_CORNERS) hotcorner_apply();
     if (what & APPLY_DOWNLOADS) downloads_apply();
@@ -810,15 +812,17 @@ static void app_fill_editor(HWND pg)
     g_filling = TRUE;
     BOOL have = g_app >= 0 && g_app < g_set.appCount;
     static const int ids[] = { IDC_WS_DEL, IDC_WS_PROGRAM, IDC_WS_BROWSE, IDC_WS_ARGS, IDC_WS_TITLE,
-                               IDC_WS_L1, IDC_WS_L2, IDC_WS_L3 };
+                               IDC_WS_L1, IDC_WS_L2, IDC_WS_L3, IDC_WS_ALLDESKTOPS };
     for (int k = 0; k < (int)ARRAYSIZE(ids); k++) EnableWindow(GetDlgItem(pg, ids[k]), have);
     EnableWindow(GetDlgItem(pg, IDC_WS_ADD), g_set.appCount < MAX_APPS);
     EnableWindow(GetDlgItem(pg, IDC_WS_UP), have && g_app > 0);
     EnableWindow(GetDlgItem(pg, IDC_WS_DOWN), have && g_app < g_set.appCount - 1);
-    const App *a = have ? &g_set.apps[g_app] : NULL;
+    App *a = have ? &g_set.apps[g_app] : NULL;
+    if (a && workspace_sync_desktops(a) && !g_snapshot) settings_save(&g_set);
     SetDlgItemTextW(pg, IDC_WS_PROGRAM, a ? a->command : L"");
     SetDlgItemTextW(pg, IDC_WS_ARGS, a ? a->args : L"");
     SetDlgItemTextW(pg, IDC_WS_TITLE, a ? a->title : L"");
+    CheckDlgButton(pg, IDC_WS_ALLDESKTOPS, a && a->allDesktops ? BST_CHECKED : BST_UNCHECKED);
     g_filling = FALSE;
 }
 
@@ -984,6 +988,12 @@ static INT_PTR CALLBACK workspace_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
                 InvalidateRect(g_canvas, NULL, FALSE);
             } else if (id == IDC_WS_ARGS) GetDlgItemTextW(h, id, a->args, ARRAYSIZE(a->args));
             else GetDlgItemTextW(h, id, a->title, ARRAYSIZE(a->title));
+            save_and_apply(0);
+            return TRUE;
+        case IDC_WS_ALLDESKTOPS:                                /* on (or off) now if it's open; else at launch */
+            if (!a) return TRUE;
+            a->allDesktops = IsDlgButtonChecked(h, id) == BST_CHECKED;
+            workspace_apply_desktops(a, NULL);
             save_and_apply(0);
             return TRUE;
         case IDC_WS_LAYOUT:
@@ -1320,6 +1330,7 @@ int settings_window_snapshots(HINSTANCE inst, const wchar_t *dir)
 {
     static const CLSID png = { 0x557cf406, 0x1a04, 0x11d3, { 0x9a, 0x73, 0x00, 0x00, 0xf8, 0x1e, 0xf3, 0x2e } };
     g_inst = inst;
+    g_snapshot = TRUE;
     CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);           /* the Workspace tab's app icons */
     ws_register(inst);
     HWND h = CreateDialogParamW(inst, MAKEINTRESOURCEW(IDD_SETTINGS), NULL, main_proc, 0);
