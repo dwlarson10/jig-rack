@@ -139,8 +139,14 @@ Set it up in **Settings → Workspace**:
 
 - **Apps** (left), started in this order: **+** adds one, from a window that's open now (its program, or the app
   ID for a Store app such as the new Outlook or Teams; it's also placed where that window is) or from a program
-  file; **-** removes it; **Up** and **Down** reorder. Below: the selected app's **Program**, **Arguments** and
-  **Title contains** (to pick one of its windows, for example one Chrome window of several).
+  file; **-** removes it; **Up** and **Down** reorder. Below: the selected app's **Program**, **Arguments**,
+  **Title contains** (to pick one of its windows, for example one Chrome window of several) and **Show on all
+  virtual desktops**: every window of the app shows on every desktop, as Task View's "Show windows from this app
+  on all desktops" does (Windows remembers it for the app, so it applies to all of the app's windows even with
+  Title contains). Ticking or clearing it takes effect at once if the app is open, otherwise at the next launch;
+  the box shows what Windows has, so a change made in Task View shows here too. A launch puts an app with the box
+  ticked on all desktops and leaves the others as they are. (Windows has no documented way to do this; Jig Rack
+  uses Explorer's own, and if a future Windows changes it the log says so and nothing else is affected.)
 - **Monitor setup** (right): **Add current** saves the monitors you have now, named with the date and a number
   (`2026-11-24-1`; change it under **Name**). **Remove** deletes the chosen one. The one matching your monitors
   is marked "(these monitors)".
@@ -209,6 +215,7 @@ builds again.
 | `src\media.c` | The eject media jig |
 | `src\downloads.c` | The Downloads jig: the taskbar buttons, the panel and the right-click menu |
 | `src\workspace.c` | The Workspace jig: starting the apps and placing their windows |
+| `src\desktops.c` | Showing an app on all virtual desktops (Explorer's own pinned-apps service) |
 | `src\rescue.c` | The off-screen rescue |
 | `src\version.h` | The version (also in `src\jigrack.manifest`); a release zip is named `JigRack-<version>.zip` |
 | `src\icons.c` | The tray icons (GDI+), previews and the `.ico` |
