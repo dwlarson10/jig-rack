@@ -179,17 +179,21 @@ int  settings_window_snapshots(HINSTANCE inst, const wchar_t *dir);   /* --snap-
 typedef struct {
     DWORD devType, devNum;      /* the disk (STORAGE_DEVICE_NUMBER) */
     DWORD letterMask;           /* bit 0 = A: */
-    int removable;              /* DRIVE_REMOVABLE (a stick or card) rather than a USB disk */
+    int removable;              /* removable media (a stick or card) rather than a USB disk */
+    int floppy;                 /* a floppy drive: numbered apart from the disks */
     ULONGLONG bytes;            /* total size of its volumes */
     wchar_t letters[80];        /* "E:" or "E:, F:" */
     wchar_t volume[64];         /* the volume label, when there's one volume */
     wchar_t product[100];       /* "Samsung PSSD T7" */
     wchar_t label[200];         /* menu text */
+    wchar_t instance[200];      /* the disk's device instance id, to find it again when ejecting */
 } Drive;
 typedef struct { int ok; wchar_t title[64]; wchar_t text[256]; } EjectResult;
 int media_list(Drive *out, int max);                 /* the drives that can be safely removed */
 void media_label(Drive *d);                          /* fills d->label from the rest */
 BOOL media_eject(const Drive *d, wchar_t *why, int cch);
+void media_report(const Drive *d, const BOOL *ok, wchar_t (*why)[200], int n, EjectResult *r);  /* the notification */
+void media_program_name(const wchar_t *path, wchar_t *out, int cch);   /* "\Device\...\notepad.exe" -> "notepad.exe" */
 BOOL media_eject_async(HWND notify, const Drive *list, int n);  /* FALSE if one is already running */
 
 /* ---------------------------------------------------------------- Downloads (downloads.c) --------------------- */

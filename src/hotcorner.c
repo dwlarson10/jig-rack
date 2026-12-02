@@ -799,6 +799,55 @@ static void test_media(void)
     d.bytes = 31914983424ULL;
     media_label(&d);
     EXPECT(wcscmp(d.label, L"Eject &F:, G: \x2014 R&&D Stick (32 GB)") == 0, "eject menu text: two letters, '&' doubled");
+    ZeroMemory(&d, sizeof d);
+    wcscpy_s(d.product, 100, L"Samsung PSSD T7");
+    d.bytes = 2000398934016ULL;
+    media_label(&d);
+    EXPECT(wcscmp(d.label, L"Eject &Samsung PSSD T7 (2.0 TB)") == 0, "eject menu text: a disk with no drive letter");
+    ZeroMemory(&d, sizeof d);
+    wcscpy_s(d.letters, 80, L"A:");
+    wcscpy_s(d.product, 100, L"NEC USB UF000x");
+    media_label(&d);
+    EXPECT(wcscmp(d.label, L"Eject &A: \x2014 NEC USB UF000x") == 0, "eject menu text: an empty drive, no size");
+    /* the notification after an eject: every disk that wasn't ejected, with why */
+    Drive dd[3];
+    ZeroMemory(dd, sizeof dd);
+    wcscpy_s(dd[0].letters, 80, L"E:");
+    wcscpy_s(dd[0].product, 100, L"Samsung PSSD T7");
+    wcscpy_s(dd[1].letters, 80, L"F:");
+    wcscpy_s(dd[1].product, 100, L"SanDisk Ultra");
+    wcscpy_s(dd[2].letters, 80, L"G:, H:");
+    static wchar_t why3[3][200] = { L"", L"in use by notepad.exe. Close it and try again.", L"a program still has a file open on it." };
+    BOOL ok3[3] = { TRUE, FALSE, TRUE };
+    EjectResult r;
+    media_report(dd, ok3, why3, 3, &r);
+    EXPECT(!r.ok && !wcscmp(r.title, L"Some disks weren't ejected") &&
+           !wcscmp(r.text, L"Ejected E:, G:, H:.\nF: SanDisk Ultra: in use by notepad.exe. Close it and try again."),
+           "eject report: the ejected ones, then the one that wasn't and what holds it");
+    ok3[0] = FALSE; ok3[2] = FALSE;
+    wcscpy_s(why3[0], 200, L"in use by EXCEL.EXE, WINWORD.EXE. Close it and try again.");
+    media_report(dd, ok3, why3, 3, &r);
+    EXPECT(!r.ok && !wcscmp(r.title, L"Not ejected") &&
+           !wcscmp(r.text, L"E: Samsung PSSD T7: in use by EXCEL.EXE, WINWORD.EXE. Close it and try again.\n"
+                           L"F: SanDisk Ultra: in use by notepad.exe. Close it and try again.\n"
+                           L"G:, H:: a program still has a file open on it."),
+           "eject report: none ejected, a line each");
+    media_report(&dd[1], &ok3[1], &why3[1], 1, &r);
+    EXPECT(!r.ok && !wcscmp(r.text, L"F: SanDisk Ultra couldn't be ejected: in use by notepad.exe. Close it and try again."),
+           "eject report: one disk, a sentence");
+    dd[2].letters[0] = 0;
+    wcscpy_s(dd[2].product, 100, L"PSSD T7");
+    ok3[0] = TRUE; ok3[1] = FALSE; ok3[2] = TRUE;
+    media_report(dd, ok3, why3, 3, &r);
+    EXPECT(!wcscmp(r.text, L"Ejected E:, PSSD T7.\nF: SanDisk Ultra: in use by notepad.exe. Close it and try again."),
+           "eject report: a disk with no letter is named by its product");
+    ok3[0] = ok3[1] = ok3[2] = TRUE;
+    media_report(dd, ok3, why3, 3, &r);
+    EXPECT(r.ok && !wcscmp(r.title, L"Safe to remove") && !wcscmp(r.text, L"All 3 disks can be removed now."),
+           "eject report: all ejected");
+    wchar_t prog[MAX_PATH];
+    media_program_name(L"\\Device\\HarddiskVolume3\\Windows\\System32\\notepad.exe", prog, MAX_PATH);
+    EXPECT(!wcscmp(prog, L"notepad.exe"), "eject report: the program's name from the path Windows logs");
     Drive list[MAX_DRIVES];
     int n = media_list(list, MAX_DRIVES);
     wchar_t windir[MAX_PATH] = L"C";
