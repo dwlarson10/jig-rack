@@ -77,8 +77,10 @@ Two rules can share a corner (say, show the desktop after 1 s and lock after 5 s
 
 Safely remove a USB drive, an external USB disk or a memory card without hunting for the "Safely Remove Hardware"
 icon. Right-click the tray icon: each drive that can be removed is right there in the menu, for example
-**Eject E: BACKUP — Samsung PSSD T7 (1.0 TB)**, so it's one click, with **Eject all** when there's more than one.
-With nothing to eject the menu is just Settings and Exit. A notification says when it's safe to unplug, or why it couldn't be ejected (usually a file still open on it).
+**Eject E: BACKUP — Samsung PSSD T7 (1.0 TB)**, so it's one click, with **Eject all disks** when there's more than
+one. With nothing to eject the menu is just Settings and Exit. A notification says when it's safe to unplug, or, for
+each disk that couldn't be ejected, why: usually a program with a file open on it, named when Windows says which
+(for example "F: SanDisk Ultra: in use by notepad.exe"). The other disks are still ejected.
 
 - A disk with several drive letters is one entry, since ejecting it removes them all. The Windows drive and
   internal disks are never listed, and nor is an empty card reader.
@@ -86,6 +88,9 @@ With nothing to eject the menu is just Settings and Exit. A notification says wh
   has a file open and flushes the drive first. A card in a built-in reader is dismounted and its media ejected,
   leaving the reader. It runs in the background and retries for a moment if a file was only just closed.
 - The list is read each time the menu opens; there's nothing running in between.
+- The program holding a disk comes from the System event log, where Windows records each program that stops an
+  eject (Kernel-PnP event 225). The log has the full path and process id. A card in a built-in reader can't say
+  which program; its notification just says a file is open.
 
 ### Downloads
 

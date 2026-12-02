@@ -6,14 +6,18 @@
  * removing it removes them all. Ejecting is what "Safely Remove Hardware" does: ask Windows (Plug and Play) to
  * eject the disk's removable device, which first makes sure nothing has a file open on it and flushes it. A card in
  * a built-in reader, where the reader itself stays, is dismounted and its media ejected instead.
- * Ejecting runs on a worker thread (it can take a few seconds) and reports back with a notification. */
+ * Ejecting runs on a worker thread (it can take a few seconds) and reports back with a notification: which disks
+ * can be removed, and for each one that can't, why. When a program has a file open on it, Windows logs which one
+ * (System log, Kernel-PnP event 225), and the notification names it. */
 #include "jigrack.h"
 #include <initguid.h>
 #include <winioctl.h>
 #include <setupapi.h>
 #include <cfgmgr32.h>
+#include <winevt.h>
 #pragma comment(lib, "setupapi.lib")
 #pragma comment(lib, "cfgmgr32.lib")
+#pragma comment(lib, "wevtapi.lib")
 
 /* ---------------------------------------------------------------- finding the drives -------------------------- */
 
@@ -168,9 +172,59 @@ static DEVINST disk_devinst(const Drive *d)
     return found;
 }
 
-static void veto_text(PNP_VETO_TYPE veto, const wchar_t *name, wchar_t *why, int cch)
+/* "\Device\HarddiskVolume3\Windows\System32\notepad.exe" (or a plain path) -> "notepad.exe" */
+void media_program_name(const wchar_t *path, wchar_t *out, int cch)
 {
-    if (veto == PNP_VetoOutstandingOpen || veto == PNP_VetoDevice)
+    const wchar_t *s = wcsrchr(path, L'\\');
+    wcscpy_s(out, cch, s ? s + 1 : path);
+}
+
+/* The programs Windows logged as stopping an eject since `since` (Kernel-PnP event 225), as "a.exe, b.exe".
+   Ejects run one at a time, so the events in that window are this disk's. */
+static BOOL eject_blockers(const FILETIME *since, wchar_t *who, int cch)
+{
+    who[0] = 0;
+    SYSTEMTIME st;
+    FileTimeToSystemTime(since, &st);
+    wchar_t q[400];
+    swprintf_s(q, 400, L"*[System[Provider[@Name='Microsoft-Windows-Kernel-PnP'] and EventID=225 and "
+                       L"TimeCreated[@SystemTime>='%04u-%02u-%02uT%02u:%02u:%02u.000Z']]]",
+               st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+    EVT_HANDLE res = EvtQuery(NULL, L"System", q, EvtQueryChannelPath | EvtQueryForwardDirection);
+    if (!res) { trace("eject: can't read the System log (error %lu)", GetLastError()); return FALSE; }
+    LPCWSTR paths[2] = { L"Event/EventData/Data[@Name='ProcessName']", L"Event/EventData/Data[@Name='ProcessId']" };
+    EVT_HANDLE ctx = EvtCreateRenderContext(2, paths, EvtRenderContextValues);
+    EVT_HANDLE ev[8];
+    DWORD got = 0;
+    while (ctx && EvtNext(res, 8, ev, 0, 0, &got)) {
+        for (DWORD i = 0; i < got; i++) {
+            BYTE buf[2048];
+            DWORD used = 0, count = 0;
+            if (EvtRender(ctx, ev[i], EvtRenderEventValues, sizeof buf, buf, &used, &count) && count == 2) {
+                const EVT_VARIANT *v = (const EVT_VARIANT *)buf;
+                if (v[0].Type == EvtVarTypeString && v[0].StringVal) {
+                    wchar_t name[MAX_PATH];
+                    media_program_name(v[0].StringVal, name, MAX_PATH);
+                    trace("eject: held open by %ls (process %lu)", v[0].StringVal, v[1].Type == EvtVarTypeUInt32 ? v[1].UInt32Val : 0);
+                    if (!wcsstr(who, name) && (int)(wcslen(who) + wcslen(name) + 3) < cch) {
+                        if (who[0]) wcscat_s(who, cch, L", ");
+                        wcscat_s(who, cch, name);
+                    }
+                }
+            }
+            EvtClose(ev[i]);
+        }
+    }
+    if (ctx) EvtClose(ctx);
+    EvtClose(res);
+    return who[0] != 0;
+}
+
+static void veto_text(PNP_VETO_TYPE veto, const wchar_t *name, const wchar_t *who, wchar_t *why, int cch)
+{
+    if ((veto == PNP_VetoOutstandingOpen || veto == PNP_VetoDevice) && who[0])
+        swprintf_s(why, cch, L"in use by %s. Close it and try again.", who);
+    else if (veto == PNP_VetoOutstandingOpen || veto == PNP_VetoDevice)
         wcscpy_s(why, cch, L"a program still has a file open on it. Close it and try again.");
     else if (veto == PNP_VetoNonDisableable || veto == PNP_VetoIllegalDeviceRequest)
         wcscpy_s(why, cch, L"Windows won't let this drive be removed.");
@@ -228,6 +282,8 @@ BOOL media_eject(const Drive *d, wchar_t *why, int cch)
     }
     PNP_VETO_TYPE veto = PNP_VetoTypeUnknown;
     wchar_t name[MAX_PATH];
+    FILETIME start;
+    GetSystemTimeAsFileTime(&start);
     for (int t = 0; t < 3; t++) {                      /* a just-closed file can take a moment to let go */
         veto = PNP_VetoTypeUnknown;
         name[0] = 0;
@@ -236,7 +292,11 @@ BOOL media_eject(const Drive *d, wchar_t *why, int cch)
         if (cr == CR_SUCCESS && veto == PNP_VetoTypeUnknown) return TRUE;
         Sleep(500);
     }
-    veto_text(veto, name, why, cch);
+    wchar_t who[120] = L"";
+    if (veto == PNP_VetoOutstandingOpen || veto == PNP_VetoDevice) {
+        for (int t = 0; t < 3 && !eject_blockers(&start, who, ARRAYSIZE(who)); t++) Sleep(400);   /* logged a moment later */
+    }
+    veto_text(veto, name, who, why, cch);
     return FALSE;
 }
 
@@ -245,28 +305,60 @@ BOOL media_eject(const Drive *d, wchar_t *why, int cch)
 typedef struct { HWND notify; int n; Drive d[MAX_DRIVES]; } EjectJob;
 static volatile LONG g_ejecting;
 
+/* The notification for an eject of n disks, ok[i] and why[i] being how each went. Every disk that wasn't ejected
+   is named, with why; the ones that were are listed first. */
+void media_report(const Drive *d, const BOOL *ok, wchar_t (*why)[200], int n, EjectResult *r)
+{
+    int good = 0;
+    for (int i = 0; i < n; i++) good += ok[i] ? 1 : 0;
+    r->ok = good == n;
+    r->text[0] = 0;
+    if (r->ok) {
+        wcscpy_s(r->title, ARRAYSIZE(r->title), L"Safe to remove");
+        if (n == 1) swprintf_s(r->text, ARRAYSIZE(r->text), L"%s%s%s can be removed now.", d[0].letters,
+                               d[0].product[0] ? L" " : L"", d[0].product);
+        else swprintf_s(r->text, ARRAYSIZE(r->text), L"All %d disks can be removed now.", n);
+        return;
+    }
+    wcscpy_s(r->title, ARRAYSIZE(r->title), good ? L"Some disks weren't ejected" : L"Not ejected");
+    wchar_t t[1024] = L"";
+    if (n == 1) {                                                      /* one disk: a sentence */
+        swprintf_s(t, 1024, L"%s%s%s couldn't be ejected: %s", d[0].letters, d[0].product[0] ? L" " : L"",
+                   d[0].product, why[0]);
+    } else {                                                           /* "Ejected E:, G:." then a line per failure */
+        if (good) {
+            wcscat_s(t, 1024, L"Ejected ");
+            for (int i = 0, k = 0; i < n; i++) {
+                if (!ok[i]) continue;
+                if (k++) wcscat_s(t, 1024, L", ");
+                wcscat_s(t, 1024, d[i].letters);
+            }
+            wcscat_s(t, 1024, L".");
+        }
+        for (int i = 0; i < n; i++) {
+            if (ok[i]) continue;
+            wchar_t line[400];
+            swprintf_s(line, 400, L"%s%s%s%s: %s", t[0] ? L"\n" : L"", d[i].letters, d[i].product[0] ? L" " : L"",
+                       d[i].product, why[i]);
+            wcscat_s(t, 1024, line);
+        }
+    }
+    wcsncpy_s(r->text, ARRAYSIZE(r->text), t, _TRUNCATE);              /* a notification holds 255 characters */
+}
+
 static DWORD WINAPI eject_thread(LPVOID p)
 {
     EjectJob *job = (EjectJob *)p;
     EjectResult *r = (EjectResult *)HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof *r);
-    int good = 0;
+    BOOL ok[MAX_DRIVES];
+    static wchar_t why[MAX_DRIVES][200];
     for (int i = 0; i < job->n; i++) {
-        wchar_t why[200];
-        if (media_eject(&job->d[i], why, 200)) { good++; continue; }
-        if (r && !r->text[0]) {
-            swprintf_s(r->text, ARRAYSIZE(r->text), L"%s couldn't be ejected: %s", job->d[i].letters, why);
-        }
+        why[i][0] = 0;
+        ok[i] = media_eject(&job->d[i], why[i], 200);
+        if (!ok[i]) trace("eject %ls: not ejected: %ls", job->d[i].letters, why[i]);
     }
     if (r) {
-        r->ok = good == job->n;
-        if (r->ok) {
-            wcscpy_s(r->title, ARRAYSIZE(r->title), L"Safe to remove");
-            if (job->n == 1) swprintf_s(r->text, ARRAYSIZE(r->text), L"%s %s can be removed now.", job->d[0].letters,
-                                         job->d[0].product[0] ? job->d[0].product : L"");
-            else swprintf_s(r->text, ARRAYSIZE(r->text), L"All %d drives can be removed now.", job->n);
-        } else {
-            wcscpy_s(r->title, ARRAYSIZE(r->title), good ? L"Some drives weren't ejected" : L"Not ejected");
-        }
+        media_report(job->d, ok, why, job->n, r);
         if (!PostMessageW(job->notify, WM_EJECTED, 0, (LPARAM)r)) HeapFree(GetProcessHeap(), 0, r);
     }
     HeapFree(GetProcessHeap(), 0, job);

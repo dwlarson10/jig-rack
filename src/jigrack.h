@@ -190,6 +190,8 @@ typedef struct { int ok; wchar_t title[64]; wchar_t text[256]; } EjectResult;
 int media_list(Drive *out, int max);                 /* the drives that can be safely removed */
 void media_label(Drive *d);                          /* fills d->label from the rest */
 BOOL media_eject(const Drive *d, wchar_t *why, int cch);
+void media_report(const Drive *d, const BOOL *ok, wchar_t (*why)[200], int n, EjectResult *r);  /* the notification */
+void media_program_name(const wchar_t *path, wchar_t *out, int cch);   /* "\Device\...\notepad.exe" -> "notepad.exe" */
 BOOL media_eject_async(HWND notify, const Drive *list, int n);  /* FALSE if one is already running */
 
 /* ---------------------------------------------------------------- Downloads (downloads.c) --------------------- */

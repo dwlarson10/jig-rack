@@ -129,7 +129,7 @@ static void tray_menu(HWND hwnd)
     AppendMenuW(m, MF_STRING, ID_RESCUE, L"&Rescue off-screen windows");
     AppendMenuW(m, MF_SEPARATOR, 0, NULL);
     for (int i = 0; i < nd; i++) AppendMenuW(m, MF_STRING, ID_EJECT + i, drives[i].label);
-    if (nd > 1) AppendMenuW(m, MF_STRING, ID_EJECT_ALL, L"Eject &all");
+    if (nd > 1) AppendMenuW(m, MF_STRING, ID_EJECT_ALL, L"Eject &all disks");
     if (nd) AppendMenuW(m, MF_SEPARATOR, 0, NULL);
     AppendMenuW(m, MF_STRING, ID_SETTINGS, L"&Settings\x2026");
     AppendMenuW(m, MF_SEPARATOR, 0, NULL);
