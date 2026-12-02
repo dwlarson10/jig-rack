@@ -143,9 +143,10 @@ Set it up in **Settings → Workspace**:
   **Title contains** (to pick one of its windows, for example one Chrome window of several) and **Show on all
   virtual desktops**: every window of the app shows on every desktop, as Task View's "Show windows from this app
   on all desktops" does (Windows remembers it for the app, so it applies to all of the app's windows even with
-  Title contains). Ticking or clearing it takes effect at once if the app is open, otherwise at the next launch;
-  the box shows what Windows has, so a change made in Task View shows here too. A launch puts an app with the box
-  ticked on all desktops and leaves the others as they are. (Windows has no documented way to do this; Jig Rack
+  Title contains). Ticking or clearing it takes effect at once if the app is open, otherwise (ticking) at the next
+  launch. It's a setting like the others: it changes only when you change it, whatever is set in Task View or with
+  Move window to desktop. A launch puts an app with the box ticked on all desktops and leaves the others as they
+  are. (Windows has no documented way to do this; Jig Rack
   uses Explorer's own, and if a future Windows changes it the log says so and nothing else is affected.)
 - **Monitor setup** (right): **Add current** saves the monitors you have now, named with the date and a number
   (`2026-11-24-1`; change it under **Name**). **Remove** deletes the chosen one. The one matching your monitors

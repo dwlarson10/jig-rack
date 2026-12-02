@@ -817,8 +817,7 @@ static void app_fill_editor(HWND pg)
     EnableWindow(GetDlgItem(pg, IDC_WS_ADD), g_set.appCount < MAX_APPS);
     EnableWindow(GetDlgItem(pg, IDC_WS_UP), have && g_app > 0);
     EnableWindow(GetDlgItem(pg, IDC_WS_DOWN), have && g_app < g_set.appCount - 1);
-    App *a = have ? &g_set.apps[g_app] : NULL;
-    if (a && workspace_sync_desktops(a) && !g_snapshot) settings_save(&g_set);
+    const App *a = have ? &g_set.apps[g_app] : NULL;
     SetDlgItemTextW(pg, IDC_WS_PROGRAM, a ? a->command : L"");
     SetDlgItemTextW(pg, IDC_WS_ARGS, a ? a->args : L"");
     SetDlgItemTextW(pg, IDC_WS_TITLE, a ? a->title : L"");
@@ -993,7 +992,7 @@ static INT_PTR CALLBACK workspace_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         case IDC_WS_ALLDESKTOPS:                                /* on (or off) now if it's open; else at launch */
             if (!a) return TRUE;
             a->allDesktops = IsDlgButtonChecked(h, id) == BST_CHECKED;
-            workspace_apply_desktops(a, NULL);
+            workspace_apply_desktops(a);
             save_and_apply(0);
             return TRUE;
         case IDC_WS_LAYOUT:

@@ -50,7 +50,6 @@ typedef struct {                /* one of the workspace's apps */
     wchar_t match[MAX_PATH];    /* the program file its windows belong to (to find it when it's open) */
     wchar_t title[64];          /* only a window whose title contains this; "" = any */
     BOOL allDesktops;           /* show its windows on all virtual desktops (off: left as Windows has it) */
-    wchar_t appId[130];         /* its app ID, as Explorer named it when last seen open; "" = not seen yet */
 } App;
 
 #define MAX_LAYOUTS 8
@@ -245,9 +244,7 @@ void workspace_app_from_window(HWND w, App *a);
 void workspace_app_from_file(const wchar_t *path, App *a);
 BOOL workspace_place_from_window(HWND w, const Layout *l, Place *p);   /* where it is now, on l's monitors */
 HBITMAP workspace_app_icon(const App *a, int size);  /* 32-bit premultiplied, or NULL */
-BOOL workspace_apply_desktops(App *a, HWND w);       /* its "all desktops" box changed: on or off now (w or NULL);
-                                                        TRUE if it learned the app ID (save) */
-BOOL workspace_sync_desktops(App *a);                /* the box from what Windows has; TRUE if changed (save) */
+void workspace_apply_desktops(const App *a);         /* its "all desktops" box was edited: on or off now, if open */
 
 /* ---------------------------------------------------------------- virtual desktops (desktops.c) --------------- */
 BOOL desktops_app_id(HWND w, wchar_t *out, int cch); /* the app ID Explorer knows the window's app by */
