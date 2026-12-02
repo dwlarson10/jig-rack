@@ -217,6 +217,10 @@ int  downloads_button_plan(int monitors, DWORD taskbarOnAll, DWORD mode, BOOL al
 void downloads_write_preview(const wchar_t *dir);         /* --preview: the taskbar hover preview */
 void downloads_command(int cmd);                     /* DL_CMD_*, in the running copy */
 int downloads_command_id(const wchar_t *name);       /* "sort-name" -> DL_CMD_SORT_NAME; -1 if unknown */
+/* A typed new name for an item, trimmed into out: unchanged (or empty), fine, a changed extension (ask first), or
+   a character Windows doesn't allow in a name. */
+enum { DL_RN_SAME, DL_RN_OK, DL_RN_EXTENSION, DL_RN_BADCHAR };
+int downloads_rename_check(const wchar_t *oldName, const wchar_t *typed, BOOL dir, wchar_t *out, int cch);
 extern const wchar_t *DL_SORT_LABELS[DL_SORTS];
 
 /* ---------------------------------------------------------------- Workspace (workspace.c) --------------------- */

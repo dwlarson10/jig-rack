@@ -133,6 +133,22 @@ static void size_text(ULONGLONG b, wchar_t *out, int cch)
     else swprintf_s(out, cch, L"%.1f GB", b / 1e9);
 }
 
+#define DL_BAD_CHARS L"\\/:*?\"<>|"
+#define DL_BAD_CHARS_TEXT L"A file name can't contain any of the following characters:\r\n\\ / : * ? \" < > |"
+
+/* As Explorer takes a new name: spaces trimmed from both ends and dots from the end (Windows drops those). */
+int downloads_rename_check(const wchar_t *oldName, const wchar_t *typed, BOOL dir, wchar_t *out, int cch)
+{
+    while (*typed == L' ') typed++;
+    wcsncpy_s(out, cch, typed, _TRUNCATE);
+    size_t n = wcslen(out);
+    while (n && (out[n - 1] == L' ' || out[n - 1] == L'.')) out[--n] = 0;
+    if (!n || !wcscmp(out, oldName)) return DL_RN_SAME;
+    for (const wchar_t *p = out; *p; p++) if (*p < 32 || wcschr(DL_BAD_CHARS, *p)) return DL_RN_BADCHAR;
+    if (!dir && _wcsicmp(PathFindExtensionW(out), PathFindExtensionW(oldName))) return DL_RN_EXTENSION;
+    return DL_RN_OK;
+}
+
 /* ---------------------------------------------------------------- the icon ------------------------------------ */
 
 /* The icon in use: the one chosen on the Downloads tab, or Windows' Downloads icon. path is expanded. */
@@ -186,6 +202,12 @@ static IContextMenu3 *g_cm3;
 static HWND g_closedBy;                 /* the button whose panel just closed by losing the focus, and when */
 static ULONGLONG g_closedAt;
 static HWND g_previous;                 /* the window that had the focus before the panel opened */
+#define WM_DL_RENAME (WM_APP + 40)      /* a name was typed: rename it (posted, after the list's editor is gone) */
+#define WM_DL_SELECT (WM_APP + 41)      /* the editor is up: select the name without its extension */
+static BOOL g_wantEdit;                 /* we started the name editor (Rename, F2); the list never starts it itself */
+static wchar_t g_editText[MAX_PATH];    /* text to put in the editor ("" = the item's name) */
+static wchar_t g_renameFrom[MAX_PATH * 2], g_renameOld[MAX_PATH], g_renameTyped[MAX_PATH];
+static BOOL g_renameDir;
 
 static void set_window_props(HWND w, BOOL set)
 {
@@ -241,6 +263,8 @@ static void item_path(int i, wchar_t *out, int cch)
     swprintf_s(out, cch, L"%s\\%s", g_folder, g_items[i].name);
 }
 
+static void fill_items(void);
+
 static void fill_list(UINT dpi, int width)
 {
     SHFILEINFOW sfi;
@@ -256,6 +280,12 @@ static void fill_list(UINT dpi, int width)
     LVCOLUMNW col = { LVCF_WIDTH, 0, 200 };
     ListView_InsertColumn(g_list, 0, &col);
     ListView_InsertColumn(g_list, 1, &col);
+    fill_items();
+}
+
+static void fill_items(void)
+{
+    SHFILEINFOW sfi;
     FILETIME now;
     GetSystemTimeAsFileTime(&now);
     for (int i = 0; i < g_nitems; i++) {
@@ -280,6 +310,11 @@ static void fill_list(UINT dpi, int width)
     }
 }
 
+static int shown_count(void)
+{
+    return g_set.dlCount < 1 ? 1 : g_set.dlCount > DL_SHOWN_MAX ? DL_SHOWN_MAX : g_set.dlCount;
+}
+
 static void panel_open(HWND w)
 {
     Button *b = button_of(w);
@@ -287,8 +322,7 @@ static void panel_open(HWND w)
     if (g_open && g_open != w) panel_close();
     g_open = w;
     downloads_folder(g_folder, MAX_PATH);
-    int want = g_set.dlCount < 1 ? 1 : g_set.dlCount > DL_SHOWN_MAX ? DL_SHOWN_MAX : g_set.dlCount;
-    g_nitems = downloads_collect(g_folder, g_set.dlSort, g_items, want);
+    g_nitems = downloads_collect(g_folder, g_set.dlSort, g_items, shown_count());
 
     HMONITOR mon = click_monitor();                                   /* over the taskbar that was clicked */
     if (!mon) mon = b->mon;
@@ -316,7 +350,7 @@ static void panel_open(HWND w)
                               pad, 0, width - 2 * pad, titleH, w, NULL, g_inst, NULL);
     SendMessageW(g_title, WM_SETFONT, (WPARAM)g_titleFont, FALSE);
     if (g_nitems) {
-        g_list = CreateWindowExW(0, WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | LVS_SINGLESEL |
+        g_list = CreateWindowExW(0, WC_LISTVIEWW, L"", WS_CHILD | WS_VISIBLE | WS_TABSTOP | LVS_SINGLESEL | LVS_EDITLABELS |
                                  LVS_SHAREIMAGELISTS | LVS_NOCOLUMNHEADER | LVS_SHOWSELALWAYS,
                                  0, titleH, width, listH, w, (HMENU)(INT_PTR)ID_LIST, g_inst, NULL);
         SetWindowTheme(g_list, L"Explorer", NULL);
@@ -435,8 +469,108 @@ static void panel_dismiss(void)
     if (to) SetForegroundWindow(to);
 }
 
-/* Explorer's full right-click menu for a file (Open with, Send to, Copy, Delete, Properties...), with "Show in
-   folder" on top. The panel closes after a command, and stays open if the menu is dismissed. */
+/* ---------------------------------------------------------------- renaming, as in Explorer -------------------- */
+
+/* The name editor, over the item's name (Rename on its menu, or F2). text: what to start with; NULL = its name. */
+static void rename_start(int i, const wchar_t *text)
+{
+    if (!g_list || i < 0 || i >= g_nitems) return;
+    wcscpy_s(g_editText, MAX_PATH, text ? text : L"");
+    ListView_SetItemState(g_list, -1, 0, LVIS_SELECTED | LVIS_FOCUSED);
+    ListView_SetItemState(g_list, i, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+    ListView_EnsureVisible(g_list, i, FALSE);
+    SetFocus(g_list);
+    g_wantEdit = TRUE;
+    ListView_EditLabel(g_list, i);
+    g_wantEdit = FALSE;
+}
+
+/* The editor refuses the characters a name can't have, with Explorer's balloon. */
+static LRESULT CALLBACK edit_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp, UINT_PTR id, DWORD_PTR ref)
+{
+    (void)id; (void)ref;
+    if (msg == WM_CHAR && wp >= 32 && wcschr(DL_BAD_CHARS, (wchar_t)wp)) {
+        EDITBALLOONTIP tip = { sizeof tip, L"", DL_BAD_CHARS_TEXT, TTI_NONE };
+        Edit_ShowBalloonTip(h, &tip);
+        MessageBeep(MB_OK);
+        return 0;
+    }
+    if (msg == WM_NCDESTROY) RemoveWindowSubclass(h, edit_proc, 2);
+    return DefSubclassProc(h, msg, wp, lp);
+}
+
+/* The list again after a rename (the order may change), with the renamed item selected. */
+static void refresh_list(const wchar_t *select)
+{
+    if (!g_list) return;
+    g_nitems = downloads_collect(g_folder, g_set.dlSort, g_items, shown_count());
+    ListView_DeleteAllItems(g_list);
+    fill_items();
+    for (int i = 0; i < g_nitems; i++)
+        if (!_wcsicmp(g_items[i].name, select)) {
+            ListView_SetItemState(g_list, i, LVIS_SELECTED | LVIS_FOCUSED, LVIS_SELECTED | LVIS_FOCUSED);
+            ListView_EnsureVisible(g_list, i, FALSE);
+            break;
+        }
+}
+
+static int item_named(const wchar_t *name)
+{
+    for (int i = 0; i < g_nitems; i++) if (!_wcsicmp(g_items[i].name, name)) return i;
+    return -1;
+}
+
+/* A name was typed (g_renameFrom, g_renameTyped). Checked as Explorer does, then renamed by Windows (so Ctrl+Z in
+   Explorer undoes it, and a file in use gets Windows' own "File In Use" message). A message that sends the user
+   back to the name reopens the editor with what they typed. */
+static void rename_finish(HWND w)
+{
+    wchar_t name[MAX_PATH], to[MAX_PATH * 2], msg[MAX_PATH + 96];
+    int check = downloads_rename_check(g_renameOld, g_renameTyped, g_renameDir, name, MAX_PATH);
+    if (check == DL_RN_SAME) return;
+    g_busy = TRUE;                                                    /* the messages take the focus: stay open */
+    BOOL again = FALSE, done = FALSE;
+    swprintf_s(to, ARRAYSIZE(to), L"%s\\%s", g_folder, name);
+    if (check == DL_RN_BADCHAR) {
+        MessageBoxW(w, DL_BAD_CHARS_TEXT, L"Rename", MB_OK | MB_ICONWARNING);
+        again = TRUE;
+    } else if (_wcsicmp(name, g_renameOld) && GetFileAttributesW(to) != INVALID_FILE_ATTRIBUTES) {
+        swprintf_s(msg, ARRAYSIZE(msg), L"There's already an item named \"%s\" in this folder.", name);
+        MessageBoxW(w, msg, L"Rename", MB_OK | MB_ICONWARNING);
+        again = TRUE;
+    } else if (check == DL_RN_EXTENSION &&
+               MessageBoxW(w, L"If you change a file name extension, the file might become unusable.\r\n\r\n"
+                              L"Are you sure you want to change it?", L"Rename", MB_YESNO | MB_ICONWARNING) != IDYES) {
+        again = TRUE;
+    } else {
+        IFileOperation *op = NULL;
+        IShellItem *si = NULL;
+        HRESULT hr = CoCreateInstance(&CLSID_FileOperation, NULL, CLSCTX_ALL, &IID_IFileOperation, (void **)&op);
+        if (SUCCEEDED(hr)) hr = SHCreateItemFromParsingName(g_renameFrom, NULL, &IID_IShellItem, (void **)&si);
+        if (SUCCEEDED(hr)) {
+            IFileOperation_SetOwnerWindow(op, w);
+            IFileOperation_SetOperationFlags(op, FOF_ALLOWUNDO | FOFX_ADDUNDORECORD);
+            hr = IFileOperation_RenameItem(op, si, name, NULL);
+            if (SUCCEEDED(hr)) hr = IFileOperation_PerformOperations(op);
+            BOOL aborted = FALSE;
+            IFileOperation_GetAnyOperationsAborted(op, &aborted);
+            done = SUCCEEDED(hr) && !aborted && GetFileAttributesW(to) != INVALID_FILE_ATTRIBUTES;
+            trace("downloads: rename %ls -> %ls: 0x%08lx%s", g_renameOld, name, hr, aborted ? ", cancelled" : done ? "" : ", not renamed");
+        } else {
+            trace("downloads: rename %ls: can't start (0x%08lx)", g_renameOld, hr);
+        }
+        if (si) IShellItem_Release(si);
+        if (op) IFileOperation_Release(op);
+    }
+    g_busy = FALSE;
+    if (!g_list) return;
+    if (GetForegroundWindow() != w) SetForegroundWindow(w);
+    if (done) refresh_list(name);
+    else if (again) rename_start(item_named(g_renameOld), g_renameTyped);
+}
+
+/* Explorer's full right-click menu for a file (Open with, Send to, Copy, Delete, Rename, Properties...), with "Show
+   in folder" on top. The panel closes after a command, and stays open if the menu is dismissed or for Rename. */
 static void item_menu(HWND w, int i, POINT pt)
 {
     wchar_t path[MAX_PATH * 2];
@@ -452,7 +586,8 @@ static void item_menu(HWND w, int i, POINT pt)
     HMENU m = CreatePopupMenu();
     AppendMenuW(m, MF_STRING, SHOW_IN_FOLDER, L"Show in &folder");
     AppendMenuW(m, MF_SEPARATOR, 0, NULL);
-    UINT flags = CMF_NORMAL | (GetKeyState(VK_SHIFT) < 0 ? CMF_EXTENDEDVERBS : 0);   /* Shift: the extra verbs */
+    UINT flags = CMF_NORMAL | CMF_CANRENAME |                         /* Rename: done here (rename_start) */
+                 (GetKeyState(VK_SHIFT) < 0 ? CMF_EXTENDEDVERBS : 0);  /* Shift: the extra verbs */
     IContextMenu_QueryContextMenu(cm, m, 2, FIRST, LAST, flags);
     IContextMenu_QueryInterface(cm, &IID_IContextMenu3, (void **)&g_cm3);
     if (!g_cm3) IContextMenu_QueryInterface(cm, &IID_IContextMenu2, (void **)&g_cm2);
@@ -460,7 +595,14 @@ static void item_menu(HWND w, int i, POINT pt)
     int cmd = TrackPopupMenuEx(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, w, NULL);
     if (g_cm3) { IContextMenu3_Release(g_cm3); g_cm3 = NULL; }
     if (g_cm2) { IContextMenu2_Release(g_cm2); g_cm2 = NULL; }
+    BOOL rename = FALSE;
     if (cmd >= FIRST) {
+        wchar_t verb[64] = L"";
+        IContextMenu_GetCommandString(cm, cmd - FIRST, GCS_VERBW, NULL, (LPSTR)verb, 64);
+        rename = !_wcsicmp(verb, L"rename");               /* Explorer's own needs its folder window to edit in */
+        if (rename) trace("downloads: rename on %ls", g_items[i].name);
+    }
+    if (cmd >= FIRST && !rename) {
         CMINVOKECOMMANDINFOEX ici = { sizeof ici };
         ici.fMask = CMIC_MASK_UNICODE | CMIC_MASK_PTINVOKE | CMIC_MASK_ASYNCOK |
                     (GetKeyState(VK_CONTROL) < 0 ? CMIC_MASK_CONTROL_DOWN : 0) |
@@ -481,6 +623,7 @@ static void item_menu(HWND w, int i, POINT pt)
     IContextMenu_Release(cm);
     IShellItem_Release(si);
     if (cmd == SHOW_IN_FOLDER) open_item(i, TRUE);
+    else if (rename && GetForegroundWindow() == w) rename_start(i, NULL);
     else if (cmd || GetForegroundWindow() != w) panel_close();
 }
 
@@ -668,8 +811,47 @@ static LRESULT CALLBACK button_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         if (n->code == LVN_ITEMACTIVATE) open_item(((NMITEMACTIVATE *)lp)->iItem, FALSE);
         else if (n->code == LVN_BEGINDRAG) drag_item(w, ((NMLISTVIEW *)lp)->iItem);
         else if (n->code == LVN_KEYDOWN && ((NMLVKEYDOWN *)lp)->wVKey == VK_ESCAPE) panel_dismiss();
+        else if (n->code == LVN_KEYDOWN && ((NMLVKEYDOWN *)lp)->wVKey == VK_F2)
+            rename_start(ListView_GetNextItem(g_list, -1, LVNI_SELECTED), NULL);
+        else if (n->code == LVN_BEGINLABELEDIT) {
+            if (!g_wantEdit) return TRUE;                             /* only Rename and F2 start it, not a click */
+            HWND e = ListView_GetEditControl(g_list);
+            if (e) {
+                if (g_editText[0]) SetWindowTextW(e, g_editText);
+                SendMessageW(e, EM_LIMITTEXT, MAX_PATH - 1, 0);
+                SetWindowSubclass(e, edit_proc, 2, 0);
+                PostMessageW(w, WM_DL_SELECT, ((NMLVDISPINFOW *)lp)->item.iItem, 0);
+            }
+            return FALSE;
+        } else if (n->code == LVN_ENDLABELEDIT) {
+            NMLVDISPINFOW *d = (NMLVDISPINFOW *)lp;
+            int i = d->item.iItem;
+            if (d->item.pszText && i >= 0 && i < g_nitems) {          /* NULL: Esc */
+                item_path(i, g_renameFrom, ARRAYSIZE(g_renameFrom));
+                wcscpy_s(g_renameOld, MAX_PATH, g_items[i].name);
+                wcsncpy_s(g_renameTyped, MAX_PATH, d->item.pszText, _TRUNCATE);
+                g_renameDir = g_items[i].dir;
+                PostMessageW(w, WM_DL_RENAME, 0, 0);
+            }
+            return FALSE;                                             /* the list is refilled after the rename */
+        }
         return 0;
     }
+    case WM_DL_SELECT: {                                              /* the name without its extension, as Explorer */
+        HWND e = g_list ? ListView_GetEditControl(g_list) : NULL;
+        if (e) {
+            wchar_t text[MAX_PATH];
+            GetWindowTextW(e, text, MAX_PATH);
+            const wchar_t *dot = wcsrchr(text, L'.');
+            int end = (int)wcslen(text);
+            if ((int)wp >= 0 && (int)wp < g_nitems && !g_items[(int)wp].dir && dot && dot > text) end = (int)(dot - text);
+            SendMessageW(e, EM_SETSEL, 0, end);
+        }
+        return 0;
+    }
+    case WM_DL_RENAME:
+        rename_finish(w);
+        return 0;
     case WM_CONTEXTMENU:                                              /* right-click or the menu key on a file */
         if (g_list && (HWND)wp == g_list) {
             POINT pt = { GET_X_LPARAM(lp), GET_Y_LPARAM(lp) };
@@ -814,6 +996,7 @@ void downloads_apply(void)
 
 BOOL downloads_is_message(MSG *m)
 {
+    if (g_list && ListView_GetEditControl(g_list)) return FALSE;      /* naming an item: Enter and Esc are the editor's */
     return g_open && IsDialogMessageW(g_open, m);
 }
 
