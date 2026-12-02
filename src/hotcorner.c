@@ -955,6 +955,28 @@ static void test_downloads(void)
            "open: each)");
     EXPECT(downloads_command_id(L"sort-kind") == DL_CMD_SORT_KIND && downloads_command_id(L"open") == DL_CMD_OPEN &&
            downloads_command_id(L"rm -rf") == -1, "downloads: jump list commands");
+
+    struct { const wchar_t *old, *typed; BOOL dir; int want; const wchar_t *name; } rn[] = {
+        { L"report.pdf", L"report.pdf", FALSE, DL_RN_SAME, L"report.pdf" },
+        { L"report.pdf", L"   ", FALSE, DL_RN_SAME, L"" },
+        { L"report.pdf", L"  Q4 report.pdf. ", FALSE, DL_RN_OK, L"Q4 report.pdf" },
+        { L"report.pdf", L"REPORT.PDF", FALSE, DL_RN_OK, L"REPORT.PDF" },
+        { L"report.pdf", L"report.txt", FALSE, DL_RN_EXTENSION, L"report.txt" },
+        { L"report.pdf", L"report", FALSE, DL_RN_EXTENSION, L"report" },
+        { L"stuff", L"stuff.old", TRUE, DL_RN_OK, L"stuff.old" },
+        { L"report.pdf", L"a/b.pdf", FALSE, DL_RN_BADCHAR, L"a/b.pdf" },
+        { L"report.pdf", L"what?.pdf", FALSE, DL_RN_BADCHAR, L"what?.pdf" },
+    };
+    ok = TRUE;
+    for (int k = 0; k < (int)ARRAYSIZE(rn); k++) {
+        wchar_t got[MAX_PATH];
+        int r = downloads_rename_check(rn[k].old, rn[k].typed, rn[k].dir, got, MAX_PATH);
+        if (r != rn[k].want || wcscmp(got, rn[k].name)) {
+            ok = FALSE;
+            trace("  rename \"%ls\" -> \"%ls\": got %d \"%ls\", want %d \"%ls\"", rn[k].old, rn[k].typed, r, got, rn[k].want, rn[k].name);
+        }
+    }
+    EXPECT(ok, "downloads: rename takes a name as Explorer does (trimmed; same name; changed extension asks; bad characters)");
 }
 
 /* Workspace: where each position puts a window, in a work area that doesn't start at 0,0. */
