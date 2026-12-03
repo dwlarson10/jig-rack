@@ -1229,6 +1229,7 @@ static void tray_fill(HWND h)
     g_filling = TRUE;
     CheckDlgButton(h, IDC_TI_SHOWNEW, g_set.trayShowNew ? BST_CHECKED : BST_UNCHECKED);
     CheckDlgButton(h, IDC_TI_SECURITY, g_set.traySecurity ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(h, IDC_TI_WEEKDAY, g_set.weekday ? BST_CHECKED : BST_UNCHECKED);
     g_filling = FALSE;
 }
 
@@ -1256,6 +1257,11 @@ static INT_PTR CALLBACK tray_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
                 if (on) trayicons_sweep(TRUE); else trayicons_shield_back();
                 security_refresh(tray_window(), FALSE);
             }
+            return TRUE;
+        case IDC_TI_WEEKDAY:
+            g_set.weekday = on;
+            save_and_apply(0);
+            if (!g_snapshot) weekday_apply(tray_window());
             return TRUE;
         }
         break;

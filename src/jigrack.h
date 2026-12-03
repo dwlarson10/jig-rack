@@ -90,6 +90,7 @@ typedef struct {
     int dlSort;                 /* DL_SORT_*: which items the panel shows, and in what order */
     int dlDescending;           /* newest, largest, Z first (and the first N of that) */
     int trayShowNew;            /* Tray icons: turn on icons Windows hasn't been told about */
+    int weekday;                /* the weekday tray icon (WED); off unless turned on */
     int traySecurity;           /* Windows Security's shield off; Jig Rack's alert icon while there's a problem */
     int appCount;               /* the workspace */
     App apps[MAX_APPS];
@@ -163,6 +164,7 @@ typedef struct {
 #define TIMER_WORKSPACE 3
 #define TIMER_WEEKDAY 4
 void weekday_text(const SYSTEMTIME *t, wchar_t *out, int cch);   /* main.c: "WED", the user's short day name */
+void weekday_apply(HWND hwnd);                       /* main.c: its switch changed: on or off now */
 
 /* ---------------------------------------------------------------- tray icons (trayicons.c) -------------------- */
 #define WM_TRAYICONS (WM_APP + 50)      /* the tray icon records changed */

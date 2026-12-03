@@ -203,7 +203,8 @@ item isn't in the menu.
 ### Tray icons
 
 Windows 11 hides a new app's tray icon behind the ^ until you turn it on, so a program can run without you
-noticing it. **Settings → Tray Icons** has two switches, each on its own, and every change shows at once:
+noticing it. **Settings → Tray Icons** has two switches for that (plus the weekday icon's, below), each on its own and
+off until you turn it on; every change shows at once:
 
 - **Show new apps' tray icons**: an icon Windows hasn't been told about is turned on as soon as it appears. Icons
   you've turned on or off yourself in Windows' Other system tray icons stay as you set them, so that's where you
@@ -223,7 +224,8 @@ is polled.
 
 ### Weekday
 
-A second tray icon shows the day of the week (**WED**, in your language's short form), white on a dark taskbar
+Turn on **Show the day of the week** on **Settings → Tray Icons** (it's off until you do) and a second tray icon
+shows the day of the week (**WED**, in your language's short form), white on a dark taskbar
 and dark on a light one; its tooltip is the full date. It changes at midnight, and after the PC wakes or the clock
 is changed. Windows puts a new tray icon in the hidden overflow at first: to keep it beside the clock, turn it on
 under Settings → Personalization → Taskbar → Other system tray icons (it's listed as Jig Rack), then drag it next to

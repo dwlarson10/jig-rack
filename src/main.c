@@ -124,6 +124,7 @@ static void weekday_refresh(HWND hwnd)
 
 static void add_weekday(HWND hwnd)
 {
+    if (!g_set.weekday) return;                                       /* off unless turned on (Tray Icons tab) */
     ZeroMemory(&g_day, sizeof g_day);
     g_day.cbSize = sizeof g_day;
     g_day.hWnd = hwnd;
@@ -133,6 +134,17 @@ static void add_weekday(HWND hwnd)
     g_day.hIcon = g_dayIcon ? g_dayIcon : icon_app(0);
     Shell_NotifyIconW(NIM_ADD, &g_day);
     weekday_refresh(hwnd);
+}
+
+/* The switch changed: the icon on or off now. (Same icon id, so Windows puts it back where it was.) */
+void weekday_apply(HWND hwnd)
+{
+    if (g_set.weekday && !g_day.cbSize) add_weekday(hwnd);
+    else if (!g_set.weekday && g_day.cbSize) {
+        Shell_NotifyIconW(NIM_DELETE, &g_day);
+        KillTimer(hwnd, TIMER_WEEKDAY);
+        g_day.cbSize = 0;
+    }
 }
 
 /* ---------------------------------------------------------------- the security alert icon --------------------- */

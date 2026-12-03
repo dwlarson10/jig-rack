@@ -73,4 +73,5 @@
 #define IDC_WS_CANVAS           1444
 #define IDC_TI_SHOWNEW          1500
 #define IDC_TI_SECURITY         1505
+#define IDC_TI_WEEKDAY          1506
 #define IDC_VERSION             1001
