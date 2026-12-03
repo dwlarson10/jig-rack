@@ -1053,7 +1053,18 @@ static INT_PTR CALLBACK workspace_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
 
 /* ---------------------------------------------------------------- Downloads tab ------------------------------- */
 
-static const int SORT_ORDER[DL_SORTS] = { DL_SORT_NAME, DL_SORT_KIND, DL_SORT_ADDED, DL_SORT_MODIFIED };  /* as on a Mac */
+static const int SORT_ORDER[DL_SORTS] = { DL_SORT_ADDED, DL_SORT_MODIFIED, DL_SORT_NAME, DL_SORT_SIZE, DL_SORT_KIND };
+
+/* The direction list for the sort: its usual direction first ("Newest first", "Oldest first"). */
+static void dl_fill_order(HWND pg)
+{
+    HWND cb = GetDlgItem(pg, IDC_DL_ORDER);
+    BOOL first = downloads_default_descending(g_set.dlSort);
+    SendMessageW(cb, CB_RESETCONTENT, 0, 0);
+    SendMessageW(cb, CB_ADDSTRING, 0, (LPARAM)downloads_order_label(g_set.dlSort, first));
+    SendMessageW(cb, CB_ADDSTRING, 0, (LPARAM)downloads_order_label(g_set.dlSort, !first));
+    SendMessageW(cb, CB_SETCURSEL, !g_set.dlDescending == !first ? 0 : 1, 0);
+}
 
 static void dl_fill(HWND pg)
 {
@@ -1066,12 +1077,13 @@ static void dl_fill(HWND pg)
     SetDlgItemInt(pg, IDC_DL_COUNT, g_set.dlCount, FALSE);
     for (int k = 0; k < DL_SORTS; k++)
         if (SORT_ORDER[k] == g_set.dlSort) SendDlgItemMessageW(pg, IDC_DL_SORT, CB_SETCURSEL, k, 0);
+    dl_fill_order(pg);
     HICON old = (HICON)SendDlgItemMessageW(pg, IDC_DL_ICON, STM_SETICON,
                                            (WPARAM)downloads_load_icon(GetSystemMetricsForDpi(SM_CXICON, GetDpiForWindow(pg))), 0);
     if (old) DestroyIcon(old);
     static const int deps[] = { IDC_DL_ALLMON, IDC_DL_ICONLABEL, IDC_DL_ICON, IDC_DL_CHANGEICON, IDC_DL_DEFICON,
                                 IDC_DL_FOLDERLABEL, IDC_DL_FOLDER, IDC_DL_BROWSE, IDC_DL_DEFFOLDER, IDC_DL_COUNTLABEL,
-                                IDC_DL_COUNT, IDC_DL_COUNTNOTE, IDC_DL_SORT };
+                                IDC_DL_COUNT, IDC_DL_COUNTNOTE, IDC_DL_SORTLABEL, IDC_DL_SORT, IDC_DL_ORDER };
     for (int k = 0; k < (int)ARRAYSIZE(deps); k++) EnableWindow(GetDlgItem(pg, deps[k]), g_set.dlButton);
     EnableWindow(GetDlgItem(pg, IDC_DL_DEFICON), g_set.dlButton && g_set.dlIcon[0]);
     EnableWindow(GetDlgItem(pg, IDC_DL_DEFFOLDER), g_set.dlButton && g_set.dlFolder[0]);
@@ -1168,9 +1180,22 @@ static INT_PTR CALLBACK downloads_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
                 int k = (int)SendDlgItemMessageW(h, IDC_DL_SORT, CB_GETCURSEL, 0, 0);
                 if (k >= 0 && k < DL_SORTS) {
                     g_set.dlSort = SORT_ORDER[k];
+                    g_set.dlDescending = downloads_default_descending(g_set.dlSort);
                     save_and_apply(0);
                     downloads_jumplist();                  /* the tick moves */
+                    g_filling = TRUE;
+                    dl_fill_order(h);
+                    g_filling = FALSE;
                 }
+            }
+            return TRUE;
+        case IDC_DL_ORDER:
+            if (HIWORD(wp) == CBN_SELCHANGE) {
+                int k = (int)SendDlgItemMessageW(h, IDC_DL_ORDER, CB_GETCURSEL, 0, 0);
+                BOOL first = downloads_default_descending(g_set.dlSort);
+                g_set.dlDescending = k == 0 ? first : !first;
+                save_and_apply(0);
+                downloads_jumplist();
             }
             return TRUE;
         case IDC_DL_COUNT: {                               /* 1-100; anything else shows the number in use again */

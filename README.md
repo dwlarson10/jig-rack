@@ -100,27 +100,31 @@ each disk that couldn't be ejected, why: usually a program with a file open on i
 Like the Downloads stack in a Mac's Dock: a Downloads button on the taskbar of every monitor (Windows' own
 Downloads icon unless you pick another, with no label, so it takes about as much room as a pinned icon).
 
-- **Click it** and a panel pops up above it with the newest items in the folder, each with its icon, size and how
+- **Click it** and a panel pops up above it with the folder's items (the first ones by your sort), each with its icon, size and how
   long ago it arrived ("5 min ago", "Yesterday", "Nov 3"). Click one to open it, drag it out to copy or move it
   anywhere (Explorer, the desktop, an email), or right-click it for Explorer's full menu (Open with, Send to, Copy,
   Delete, Rename, Properties and the rest; Shift for the extra items) with **Show in folder** on top. **Rename** (or
   F2 on the selected item) edits the name right in the list, as in Explorer: the name is selected without its
   extension, Enter keeps it, Esc cancels, and changing the extension asks first. Click
   the button again, press Esc or click anywhere else to close it.
-- **Right-click it** for the stack's menu: **Sort by** Name, Kind, Date Added or Date Modified (the current one is
-  ticked), **Open Downloads** and **Downloads settings…**, above Windows' own "Close window".
+- **Right-click it** for the stack's menu: **Sort by** Date Created, Date Modified, Name, Size or Kind, the direction
+  ("Newest first" or "Oldest first", "A to Z" or "Z to A"...; the current ones are ticked), **Open Downloads** and
+  **Downloads settings…**, above Windows' own "Close window".
 - Files still downloading (`.crdownload`, `.part` and the like), hidden files and `desktop.ini` are left out.
 
 Set it up in **Settings → Downloads**: turn the button on, **On all monitors** (otherwise only the main one), the
 icon (**Change icon…** picks one from any `.ico`, `.exe` or `.dll`; **Default** goes back to Windows' Downloads
-icon), the folder (any folder, not just Downloads), how many of the newest items to show (20 unless you change it)
-and the sort order.
+icon), the folder (any folder, not just Downloads), and **Show** [20] **items**, **Sorted by** [Date Created]
+[Newest first]. The sort decides both which items you get and their order: Date Created (when the file arrived; a
+file moved in from the same drive keeps its old date), Date Modified, Name, Size (folders count as nothing) or Kind
+(folders, then by type), each either way. Choosing a sort sets its usual direction: newest and largest first, names
+and kinds A to Z.
 
 How it works: Jig Rack keeps tiny, invisible, click-through windows whose taskbar buttons are the Downloads button,
 and one becomes the panel when clicked. How many depends on Windows' "show my taskbar apps on" setting, so that each
 taskbar has exactly one button: all taskbars (the Windows default): one window, which shows on every taskbar; the
 main taskbar and the one where the window is open: one per other monitor; only where it's open: one per monitor. The
-panel opens over the taskbar that was clicked. Hovering shows a preview with the newest items. The windows have their
+panel opens over the taskbar that was clicked. Hovering shows a preview with the first few items. The windows have their
 own taskbar identity (AppUserModelID), so they never group with anything else, can't be pinned, and have their own
 right-click menu (a jump list, whose entries run `JigRack.exe --downloads <command>`, which passes the command to the
 running copy). The folder is read only when the panel opens.
@@ -294,7 +298,7 @@ ran) `HKCU\Software\JigRack`.
 | `JigRack.exe --media <log file>` | Lists the drives the tray menu would offer to eject, in the log. Never ejects. |
 | `JigRack.exe --tray <log file>` | Lists the tray icon records the Tray icons jig would change, in the log. Changes nothing. |
 | `JigRack.exe --desktops <log file>` | Lists the virtual desktops and the active window's desktop and all-desktops state, in the log. Moves nothing. |
-| `JigRack.exe --downloads <command>` | What the Downloads button's right-click menu runs: `sort-name`, `sort-kind`, `sort-added`, `sort-modified`, `open` or `settings`, passed to the running copy. |
+| `JigRack.exe --downloads <command>` | What the Downloads button's right-click menu runs: `sort-added` (date created), `sort-modified`, `sort-name`, `sort-size`, `sort-kind`, `descending`, `ascending`, `open` or `settings`, passed to the running copy. |
 | `JigRack.exe --offscreen <log file>` | Lists the windows the rescue would move, and where to, in the log. Moves nothing. |
 | `JigRack.exe --exit` | Closes the running copy cleanly. |
 | `JigRack.exe --write-ico <file>` | Writes the Jig Rack icon as a multi-size `.ico`. |

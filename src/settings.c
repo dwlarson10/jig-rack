@@ -21,7 +21,7 @@ static const wchar_t *ACTION_KEYS[ACTIONS] = { L"lock", L"sleep", L"screens-off"
 static const wchar_t *ACTION_NAMES[ACTIONS] = { L"Lock the PC", L"Sleep", L"Turn off the screens", L"Show the desktop",
                                                  L"Task View", L"Run a command" };
 static const wchar_t *MOUSE_KEYS[MOUSE_TYPES] = { L"none", L"logitech" };
-static const wchar_t *SORT_KEYS[DL_SORTS] = { L"added", L"modified", L"name", L"kind" };
+static const wchar_t *SORT_KEYS[DL_SORTS] = { L"added", L"modified", L"name", L"kind", L"size" };   /* added: date created */
 static const wchar_t *POS_KEYS[POSITIONS] = { L"maximized", L"left", L"right", L"top", L"bottom", L"left-third",
                                               L"middle-third", L"right-third", L"custom" };
 
@@ -72,6 +72,7 @@ void settings_defaults(Settings *s)
     s->lowPercent = 20;
     s->dlAllMonitors = 1;
     s->dlCount = 20;
+    s->dlDescending = 1;                    /* newest first */
     s->nextAppId = 1;
     s->ruleCount = 0;                       /* no hot corners until you add one */
 }
@@ -125,6 +126,7 @@ void settings_load(Settings *s)
     if (s->dlCount > 100) s->dlCount = 100;
     get_str(L"Downloads", L"Sort", v, 64);
     s->dlSort = find_key(v, SORT_KEYS, DL_SORTS, DL_SORT_ADDED);
+    s->dlDescending = get_int(L"Downloads", L"Descending", 1) != 0;   /* newest first, as before */
     s->trayShowNew = get_int(L"TrayIcons", L"ShowNew", get_int(L"TrayIcons", L"ShowAll", 0)) != 0;   /* 1.3.6 test builds: ShowAll */
     s->traySecurity = get_int(L"TrayIcons", L"SecurityAlert", 0) != 0;
 
@@ -257,6 +259,7 @@ BOOL settings_save(const Settings *s)
     ok &= put(L"Downloads", L"Folder", s->dlFolder);
     ok &= put_int(L"Downloads", L"Count", s->dlCount);
     ok &= put(L"Downloads", L"Sort", SORT_KEYS[s->dlSort]);
+    ok &= put_int(L"Downloads", L"Descending", s->dlDescending);
     WritePrivateProfileStringW(L"TrayIcons", L"ShowAll", NULL, g_file);
     ok &= put_int(L"TrayIcons", L"ShowNew", s->trayShowNew);
     WritePrivateProfileStringW(L"TrayIcons", L"HideOn", NULL, g_file);   /* 1.3.6's Always hide, now removed */
