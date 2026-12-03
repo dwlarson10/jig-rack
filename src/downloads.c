@@ -55,21 +55,45 @@ static BOOL skip_name(const WIN32_FIND_DATAW *fd)
     return FALSE;
 }
 
-/* a comes before b in this sort? */
-static BOOL before(const DlItem *a, const DlItem *b, int sort)
+/* a and b in ascending order: oldest, A, smallest first; by kind, folders then by type (then each by name). */
+static int compare(const DlItem *a, const DlItem *b, int sort)
 {
-    if (sort == DL_SORT_NAME) return StrCmpLogicalW(a->name, b->name) < 0;
-    if (sort == DL_SORT_KIND) {                                           /* folders, then by type, then by name */
-        if (a->dir != b->dir) return a->dir;
-        int c = _wcsicmp(PathFindExtensionW(a->name), PathFindExtensionW(b->name));
-        return c ? c < 0 : StrCmpLogicalW(a->name, b->name) < 0;
+    int c = 0;
+    if (sort == DL_SORT_KIND) {
+        c = a->dir != b->dir ? (a->dir ? -1 : 1) : _wcsicmp(PathFindExtensionW(a->name), PathFindExtensionW(b->name));
+    } else if (sort == DL_SORT_SIZE) {
+        c = a->dir != b->dir ? (a->dir ? -1 : 1) : a->size < b->size ? -1 : a->size > b->size;   /* folders count as 0 */
+    } else if (sort == DL_SORT_ADDED || sort == DL_SORT_MODIFIED) {
+        c = CompareFileTime(sort == DL_SORT_MODIFIED ? &a->modified : &a->added, sort == DL_SORT_MODIFIED ? &b->modified : &b->added);
     }
-    const FILETIME *x = sort == DL_SORT_MODIFIED ? &a->modified : &a->added, *y = sort == DL_SORT_MODIFIED ? &b->modified : &b->added;
-    return CompareFileTime(x, y) > 0;                                     /* newest first */
+    return c ? c : StrCmpLogicalW(a->name, b->name);
 }
 
-/* The first max items of the folder in this sort order (files and folders; never hidden or partial downloads). */
-int downloads_collect(const wchar_t *folder, int sort, DlItem *out, int max)
+/* a comes before b in this sort and direction? */
+static BOOL before(const DlItem *a, const DlItem *b, int sort, BOOL descending)
+{
+    int c = compare(a, b, sort);
+    return descending ? c > 0 : c < 0;
+}
+
+/* The usual direction for a sort, used when it's chosen: newest and largest first; names and kinds A to Z. */
+BOOL downloads_default_descending(int sort)
+{
+    return sort != DL_SORT_NAME && sort != DL_SORT_KIND;
+}
+
+const wchar_t *downloads_order_label(int sort, BOOL descending)
+{
+    switch (sort) {
+    case DL_SORT_NAME: case DL_SORT_KIND: return descending ? L"Z to A" : L"A to Z";
+    case DL_SORT_SIZE: return descending ? L"Largest first" : L"Smallest first";
+    default: return descending ? L"Newest first" : L"Oldest first";
+    }
+}
+
+/* The first max items of the folder in this sort and direction (files and folders; never hidden or partial
+   downloads): the sort decides both which items there are and their order. */
+int downloads_collect(const wchar_t *folder, int sort, BOOL descending, DlItem *out, int max)
 {
     wchar_t pattern[MAX_PATH + 4];
     swprintf_s(pattern, ARRAYSIZE(pattern), L"%s\\*", folder);
@@ -86,7 +110,7 @@ int downloads_collect(const wchar_t *folder, int sort, DlItem *out, int max)
         it.dir = (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
         it.size = ((ULONGLONG)fd.nFileSizeHigh << 32) | fd.nFileSizeLow;
         int at = n;                                                       /* insertion into the top max */
-        while (at > 0 && before(&it, &out[at - 1], sort)) at--;
+        while (at > 0 && before(&it, &out[at - 1], sort, descending)) at--;
         if (at >= max) continue;
         int last = n < max ? n : max - 1;
         MoveMemory(&out[at + 1], &out[at], (last - at) * sizeof *out);
@@ -322,7 +346,7 @@ static void panel_open(HWND w)
     if (g_open && g_open != w) panel_close();
     g_open = w;
     downloads_folder(g_folder, MAX_PATH);
-    g_nitems = downloads_collect(g_folder, g_set.dlSort, g_items, shown_count());
+    g_nitems = downloads_collect(g_folder, g_set.dlSort, g_set.dlDescending, g_items, shown_count());
 
     HMONITOR mon = click_monitor();                                   /* over the taskbar that was clicked */
     if (!mon) mon = b->mon;
@@ -503,7 +527,7 @@ static LRESULT CALLBACK edit_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp, UINT_P
 static void refresh_list(const wchar_t *select)
 {
     if (!g_list) return;
-    g_nitems = downloads_collect(g_folder, g_set.dlSort, g_items, shown_count());
+    g_nitems = downloads_collect(g_folder, g_set.dlSort, g_set.dlDescending, g_items, shown_count());
     ListView_DeleteAllItems(g_list);
     fill_items();
     for (int i = 0; i < g_nitems; i++)
@@ -711,7 +735,7 @@ static HBITMAP preview_bitmap(int maxW, int maxH)
     DrawTextW(dc, name && *name ? name : L"Downloads", -1, &r, DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
     SelectObject(dc, body);
     DlItem items[6];
-    int rows = (H - r.bottom) / line, n = downloads_collect(folder, g_set.dlSort, items, rows < 6 ? rows : 6);
+    int rows = (H - r.bottom) / line, n = downloads_collect(folder, g_set.dlSort, g_set.dlDescending, items, rows < 6 ? rows : 6);
     if (!n) {
         RECT e = { pad, r.bottom, W - pad, r.bottom + line };
         SetTextColor(dc, GetSysColor(COLOR_GRAYTEXT));
@@ -1005,8 +1029,9 @@ BOOL downloads_is_message(MSG *m)
    current one ticked), Open Downloads and Settings. Each entry runs "JigRack.exe --downloads <command>", which
    hands the command to the running copy (downloads_command) and exits. */
 
-const wchar_t *DL_SORT_LABELS[DL_SORTS] = { L"Date Added", L"Date Modified", L"Name", L"Kind" };
-static const wchar_t *COMMANDS[DL_CMDS] = { L"sort-added", L"sort-modified", L"sort-name", L"sort-kind", L"open", L"settings" };
+const wchar_t *DL_SORT_LABELS[DL_SORTS] = { L"Date Created", L"Date Modified", L"Name", L"Kind", L"Size" };
+static const wchar_t *COMMANDS[DL_CMDS] = { L"sort-added", L"sort-modified", L"sort-name", L"sort-kind", L"sort-size",
+                                            L"descending", L"ascending", L"open", L"settings" };
 
 int downloads_command_id(const wchar_t *name)
 {
@@ -1089,12 +1114,17 @@ void downloads_jumplist(void)
         CoCreateInstance(&CLSID_EnumerableObjectCollection, NULL, CLSCTX_INPROC_SERVER, &IID_IObjectCollection, (void **)&tasks);
         HRESULT hr = E_FAIL;
         if (tasks) {
-            static const int order[DL_SORTS] = { DL_SORT_NAME, DL_SORT_KIND, DL_SORT_ADDED, DL_SORT_MODIFIED };  /* as on a Mac */
+            static const int order[DL_SORTS] = { DL_SORT_ADDED, DL_SORT_MODIFIED, DL_SORT_NAME, DL_SORT_SIZE, DL_SORT_KIND };
+            wchar_t title[64];
             for (int k = 0; k < DL_SORTS; k++) {
                 int i = order[k];
-                wchar_t title[64];
                 swprintf_s(title, 64, L"%sSort by %s", i == g_set.dlSort ? L"\x2713 " : L"\x2003 ", DL_SORT_LABELS[i]);
                 collect(tasks, jump_link(title, COMMANDS[DL_CMD_SORT_ADDED + i], NULL, 0));
+            }
+            collect(tasks, jump_separator());
+            for (int d = 1; d >= 0; d--) {                                /* "Newest first", "Oldest first" */
+                swprintf_s(title, 64, L"%s%s", !d == !g_set.dlDescending ? L"\x2713 " : L"\x2003 ", downloads_order_label(g_set.dlSort, d));
+                collect(tasks, jump_link(title, COMMANDS[d ? DL_CMD_DESCENDING : DL_CMD_ASCENDING], NULL, 0));
             }
             collect(tasks, jump_separator());
             wchar_t open[MAX_PATH + 8], folder[MAX_PATH];
@@ -1117,8 +1147,13 @@ void downloads_command(int cmd)
 {
     if (cmd < 0 || cmd >= DL_CMDS) return;
     trace("downloads: command %ls", COMMANDS[cmd]);
-    if (cmd <= DL_CMD_SORT_KIND) {
-        g_set.dlSort = cmd - DL_CMD_SORT_ADDED;
+    if (cmd <= DL_CMD_ASCENDING) {
+        if (cmd <= DL_CMD_SORT_SIZE) {
+            g_set.dlSort = cmd - DL_CMD_SORT_ADDED;
+            g_set.dlDescending = downloads_default_descending(g_set.dlSort);
+        } else {
+            g_set.dlDescending = cmd == DL_CMD_DESCENDING;
+        }
         settings_save(&g_set);
         downloads_jumplist();
         settings_window_refresh();

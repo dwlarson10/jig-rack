@@ -719,7 +719,8 @@ static void test_settings_file(void)
     wcscpy_s(a.dlIcon, ARRAYSIZE(a.dlIcon), L"C:\\Windows\\System32\\shell32.dll,45");
     wcscpy_s(a.dlFolder, MAX_PATH, L"D:\\T\x00e9l\x00e9chargements");
     a.dlCount = 35;
-    a.dlSort = DL_SORT_KIND;
+    a.dlSort = DL_SORT_SIZE;
+    a.dlDescending = 0;
     a.appCount = 2;
     wcscpy_s(a.apps[0].name, 64, L"Outlook");
     wcscpy_s(a.apps[0].command, ARRAYSIZE(a.apps[0].command), L"shell:AppsFolder\\Microsoft.OutlookForWindows_8wekyb3d8bbwe!Microsoft.OutlookforWindows");
@@ -766,7 +767,7 @@ static void test_settings_file(void)
                 wcscmp(a.deviceName, b.deviceName) == 0 && a.showMeter == b.showMeter && a.ruleCount == b.ruleCount &&
                 a.lowPercent == b.lowPercent && a.dlButton == b.dlButton && a.dlAllMonitors == b.dlAllMonitors &&
                 !wcscmp(a.dlIcon, b.dlIcon) && !wcscmp(a.dlFolder, b.dlFolder) && a.dlCount == b.dlCount &&
-                a.dlSort == b.dlSort && a.appCount == b.appCount &&
+                a.dlSort == b.dlSort && a.dlDescending == b.dlDescending && a.appCount == b.appCount &&
                 memcmp(a.apps, b.apps, a.appCount * sizeof(App)) == 0 && a.nextAppId == b.nextAppId &&
                 a.layoutCount == b.layoutCount && memcmp(a.layouts, b.layouts, a.layoutCount * sizeof(Layout)) == 0 &&
                 memcmp(a.rules, b.rules, sizeof a.rules) == 0;
@@ -778,7 +779,7 @@ static void test_settings_file(void)
     DeleteFileW(tmp);
     settings_load(&b);
     EXPECT(b.mouseType == MOUSE_NONE && b.ruleCount == 0 && b.lowPercent == 20 && b.appCount == 0 && b.layoutCount == 0 &&
-           !b.dlButton && b.dlAllMonitors && b.dlCount == 20 && b.dlSort == DL_SORT_ADDED && !b.dlIcon[0] && !b.dlFolder[0],
+           !b.dlButton && b.dlAllMonitors && b.dlCount == 20 && b.dlSort == DL_SORT_ADDED && b.dlDescending && !b.dlIcon[0] && !b.dlFolder[0],
            "no settings file: the defaults (nothing set up: no hot corners, no Downloads button, no apps)");
     settings_use_file(old);
 }
@@ -914,22 +915,33 @@ static void test_downloads(void)
     make_item(dir, L"hidden.txt", FALSE, now, now, FILE_ATTRIBUTE_HIDDEN);
     make_item(dir, L"desktop.ini", FALSE, now, now, 0);
     DlItem it[8];
-    struct { int sort; const wchar_t *want; const char *what; } c[] = {
-        { DL_SORT_ADDED, L"b.zip c a.txt", "downloads: date added, newest first; partial, hidden and desktop.ini left out" },
-        { DL_SORT_MODIFIED, L"a.txt b.zip c", "downloads: date modified, newest first" },
-        { DL_SORT_NAME, L"a.txt b.zip c", "downloads: name" },
-        { DL_SORT_KIND, L"c a.txt b.zip", "downloads: kind (folders, then by type)" },
+    struct { int sort; BOOL desc; const wchar_t *want; const char *what; } c[] = {
+        { DL_SORT_ADDED, TRUE, L"b.zip c a.txt", "downloads: date created, newest first; partial, hidden and desktop.ini left out" },
+        { DL_SORT_ADDED, FALSE, L"a.txt c b.zip", "downloads: date created, oldest first" },
+        { DL_SORT_MODIFIED, TRUE, L"a.txt b.zip c", "downloads: date modified, newest first" },
+        { DL_SORT_NAME, FALSE, L"a.txt b.zip c", "downloads: name, A to Z" },
+        { DL_SORT_NAME, TRUE, L"c b.zip a.txt", "downloads: name, Z to A" },
+        { DL_SORT_KIND, FALSE, L"c a.txt b.zip", "downloads: kind (folders, then by type)" },
+        { DL_SORT_SIZE, TRUE, L"b.zip a.txt c", "downloads: size, largest first (folders count as nothing)" },
     };
     for (int k = 0; k < (int)ARRAYSIZE(c); k++) {
-        int n = downloads_collect(dir, c[k].sort, it, 8);
+        int n = downloads_collect(dir, c[k].sort, c[k].desc, it, 8);
         wchar_t got[200] = L"";
         for (int i = 0; i < n; i++) { if (i) wcscat_s(got, 200, L" "); wcscat_s(got, 200, it[i].name); }
         EXPECT(wcscmp(got, c[k].want) == 0, c[k].what);
         if (wcscmp(got, c[k].want)) trace("  got: %ls", got);
     }
-    int n = downloads_collect(dir, DL_SORT_ADDED, it, 2);
+    int n = downloads_collect(dir, DL_SORT_ADDED, TRUE, it, 2);
     EXPECT(n == 2 && !wcscmp(it[0].name, L"b.zip") && !wcscmp(it[1].name, L"c") && it[1].dir,
            "downloads: only the newest 2 when it shows 2");
+    n = downloads_collect(dir, DL_SORT_NAME, FALSE, it, 2);
+    EXPECT(n == 2 && !wcscmp(it[0].name, L"a.txt") && !wcscmp(it[1].name, L"b.zip"),
+           "downloads: the sort picks the items too (the first 2 by name)");
+    EXPECT(!wcscmp(downloads_order_label(DL_SORT_ADDED, TRUE), L"Newest first") &&
+           !wcscmp(downloads_order_label(DL_SORT_NAME, FALSE), L"A to Z") &&
+           !wcscmp(downloads_order_label(DL_SORT_SIZE, TRUE), L"Largest first") &&
+           downloads_default_descending(DL_SORT_MODIFIED) && !downloads_default_descending(DL_SORT_KIND),
+           "downloads: direction names, and the usual direction for each sort");
     SHFileOperationW(&del);
 
     FILETIME t = local_ft(2026, 11, 21, 15, 0, 0);

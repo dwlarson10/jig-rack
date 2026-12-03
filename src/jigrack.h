@@ -87,7 +87,8 @@ typedef struct {
     wchar_t dlIcon[MAX_PATH + 16];  /* "path,index" (a negative index is a resource ID); "" = Windows' Downloads icon */
     wchar_t dlFolder[MAX_PATH]; /* "" = the Downloads folder */
     int dlCount;                /* how many of the newest items the panel shows */
-    int dlSort;                 /* DL_SORT_* */
+    int dlSort;                 /* DL_SORT_*: which items the panel shows, and in what order */
+    int dlDescending;           /* newest, largest, Z first (and the first N of that) */
     int trayShowNew;            /* Tray icons: turn on icons Windows hasn't been told about */
     int traySecurity;           /* Windows Security's shield off; Jig Rack's alert icon while there's a problem */
     int appCount;               /* the workspace */
@@ -96,9 +97,10 @@ typedef struct {
     int layoutCount;
     Layout layouts[MAX_LAYOUTS];
 } Settings;
-enum { DL_SORT_ADDED, DL_SORT_MODIFIED, DL_SORT_NAME, DL_SORT_KIND, DL_SORTS };
+enum { DL_SORT_ADDED, DL_SORT_MODIFIED, DL_SORT_NAME, DL_SORT_KIND, DL_SORT_SIZE, DL_SORTS };   /* ADDED: date created */
 #define WM_DL_COMMAND (WM_APP + 5)       /* "--downloads <command>" (from the jump list) -> running copy: wp = DL_CMD_* */
-enum { DL_CMD_SORT_ADDED, DL_CMD_SORT_MODIFIED, DL_CMD_SORT_NAME, DL_CMD_SORT_KIND, DL_CMD_OPEN, DL_CMD_SETTINGS, DL_CMDS };
+enum { DL_CMD_SORT_ADDED, DL_CMD_SORT_MODIFIED, DL_CMD_SORT_NAME, DL_CMD_SORT_KIND, DL_CMD_SORT_SIZE, DL_CMD_DESCENDING, DL_CMD_ASCENDING,
+       DL_CMD_OPEN, DL_CMD_SETTINGS, DL_CMDS };
 
 extern Settings g_set;
 BOOL mouse_chosen(const Settings *s);           /* a mouse is picked */
@@ -227,7 +229,9 @@ BOOL downloads_is_message(MSG *m);                   /* keyboard for the open pa
 void downloads_folder(wchar_t *out, int cch);        /* the folder in use */
 void downloads_icon_location(wchar_t *path, int cch, int *index);
 HICON downloads_load_icon(int size);
-int downloads_collect(const wchar_t *folder, int sort, DlItem *out, int max);
+int downloads_collect(const wchar_t *folder, int sort, BOOL descending, DlItem *out, int max);   /* the first max by the sort */
+const wchar_t *downloads_order_label(int sort, BOOL descending);   /* "Newest first", "A to Z", "Largest first"... */
+BOOL downloads_default_descending(int sort);         /* newest and largest first; names and kinds A to Z */
 void downloads_when(FILETIME ft, FILETIME now, wchar_t *out, int cch);
 void downloads_jumplist(void);                       /* the button's right-click menu */
 enum { DL_PLAN_EACH, DL_PLAN_MAIN, DL_PLAN_OTHERS };
