@@ -70,9 +70,5 @@
 #define IDC_WS_LAYOUTNAME       1443
 #define IDC_WS_CANVAS           1444
 #define IDC_TI_SHOWNEW          1500
-#define IDC_TI_HIDEON           1501
-#define IDC_TI_HIDE             1502
-#define IDC_TI_ADD              1503
-#define IDC_TI_DEL              1504
 #define IDC_TI_SECURITY         1505
 #define IDC_VERSION             1001

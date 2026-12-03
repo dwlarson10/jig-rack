@@ -199,18 +199,17 @@ item isn't in the menu.
 ### Tray icons
 
 Windows 11 hides a new app's tray icon behind the ^ until you turn it on, so a program can run without you
-noticing it. **Settings → Tray Icons** has three switches, each on its own, and every change shows at once:
+noticing it. **Settings → Tray Icons** has two switches, each on its own, and every change shows at once:
 
 - **Show new apps' tray icons**: an icon Windows hasn't been told about is turned on as soon as it appears. Icons
-  you've turned on or off yourself in Windows' Other system tray icons stay as you set them.
-- **Always hide**: the icons in the list stay off. **+** offers the programs that have tray icons (and Windows'
-  Safely Remove Hardware icon); **-** takes one off the list and turns its icon back on.
+  you've turned on or off yourself in Windows' Other system tray icons stay as you set them, so that's where you
+  hide one.
 - **Security alert**: Windows Security's shield stays off the taskbar, and a warning icon appears only while
   Windows Security reports a problem (antivirus, firewall, updates...), saying what in its tooltip. Click it to open
   Windows Security.
 
-To have hidden icons gone completely rather than behind the ^, turn off **Hidden icon menu** in Windows' taskbar
-settings.
+To have the icons you hide gone completely rather than behind the ^, turn off **Hidden icon menu** in Windows'
+taskbar settings.
 
 Under the hood: each icon is a record in `HKCU\Control Panel\NotifyIconSettings`, whose `IsPromoted` value is 1
 (shown), 0 (hidden) or missing (not decided, so hidden); Explorer applies a change at once, and Windows' own

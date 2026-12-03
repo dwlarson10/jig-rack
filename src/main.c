@@ -409,8 +409,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show_cmd)
     if (argv && (v = arg_after(argc, argv, L"--tray")) != NULL) {   /* what the Tray icons jig would set; sets nothing */
         open_log(v);
         settings_load(&g_set);
-        if (!g_set.trayShowNew && !g_set.trayHideOn && !g_set.traySecurity) { trace("tray icons: all off in settings; checking as if Show new were on"); g_set.trayShowNew = 1; }
-        trace("tray icons: %d record(s) would change (hidden: \"%ls\")", trayicons_sweep(FALSE), g_set.trayHide);
+        if (!g_set.trayShowNew && !g_set.traySecurity) { trace("tray icons: all off in settings; checking as if Show new were on"); g_set.trayShowNew = 1; }
+        trace("tray icons: %d record(s) would change", trayicons_sweep(FALSE));
         CloseHandle(g_log);
         return 0;
     }
