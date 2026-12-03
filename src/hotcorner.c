@@ -995,6 +995,17 @@ static void test_downloads(void)
     trace("  weekday: %ls, %ls", d1, d2);
     EXPECT(!wcscmp(d1, L"WED") && !wcscmp(d2, L"SUN"), "weekday: the short day name in capitals (WED, SUN; English)");
     EXPECT(di != NULL, "weekday: its tray icon is drawn");
+
+    const wchar_t *hide = L"olk.exe;\\Vendor\\tray.exe";
+    EXPECT(trayicons_want(L"C:\\Program Files\\App\\app.exe", -1, hide) == 1 &&
+           trayicons_want(L"C:\\Program Files\\App\\app.exe", 0, hide) == -1 &&
+           trayicons_want(L"C:\\Program Files\\App\\app.exe", 1, hide) == -1 &&
+           trayicons_want(L"C:\\Program Files\\WindowsApps\\Microsoft.OutlookForWindows\\OLK.EXE", 1, hide) == 0 &&
+           trayicons_want(L"{F38BF404-1D43-42F2-9305-67DE0B28FC23}\\olk.exe", -1, hide) == 0 &&
+           trayicons_want(L"C:\\x\\olk.exe", 0, hide) == -1 &&
+           trayicons_want(L"C:\\x\\Vendor\\tray.exe", 1, hide) == 0 && trayicons_want(L"C:\\x\\Other\\tray.exe", -1, hide) == 1 &&
+           trayicons_want(L"C:\\x\\notolk.exe", -1, hide) == 1,
+           "tray icons: undecided shown, Windows' own choices kept, listed programs hidden (by name or path end)");
     if (di) DestroyIcon(di);
 }
 

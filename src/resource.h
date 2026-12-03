@@ -6,6 +6,7 @@
 #define IDD_PAGE_CORNERS        102
 #define IDD_PAGE_DOWNLOADS      103
 #define IDD_PAGE_WORKSPACE      104
+#define IDD_PAGE_TRAY           105
 
 #define IDC_TABS                1000
 
@@ -68,4 +69,9 @@
 #define IDC_WS_DELLAYOUT        1442
 #define IDC_WS_LAYOUTNAME       1443
 #define IDC_WS_CANVAS           1444
+#define IDC_TI_SHOWALL          1500
+#define IDC_TI_HIDELABEL        1501
+#define IDC_TI_HIDE             1502
+#define IDC_TI_NOTE             1503
+#define IDC_TI_APPLY            1504
 #define IDC_VERSION             1001

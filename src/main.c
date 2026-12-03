@@ -30,6 +30,7 @@
 #define ID_WORKSPACE 4
 #define ID_RESCUE    5
 #define ID_DESKTOP   6
+#define ID_TRAYAPPLY 7
 #define ID_EJECT     100                           /* + the drive's index in the menu's list */
 
 /* ---------------------------------------------------------------- log ----------------------------------------- */
@@ -176,6 +177,8 @@ static void tray_menu(HWND hwnd)
     }                                               /* the drives right in the menu: one click to eject */
     AppendMenuW(m, MF_STRING, ID_RESCUE, L"&Rescue off-screen windows");
     if (desktops_available()) AppendMenuW(m, MF_STRING, ID_DESKTOP, L"&Move window to desktop");
+    trayicons_sweep(TRUE);                          /* new tray icons since last time */
+    if (trayicons_pending()) AppendMenuW(m, MF_STRING, ID_TRAYAPPLY, L"A&pply tray icon changes (restarts Explorer)");
     AppendMenuW(m, MF_SEPARATOR, 0, NULL);
     for (int i = 0; i < nd; i++) AppendMenuW(m, MF_STRING, ID_EJECT + i, drives[i].label);
     if (nd > 1) AppendMenuW(m, MF_STRING, ID_EJECT_ALL, L"Eject &all disks");
@@ -190,6 +193,7 @@ static void tray_menu(HWND hwnd)
     if (cmd == ID_WORKSPACE) workspace_launch(hwnd);
     else if (cmd == ID_RESCUE) rescue_now();
     else if (cmd == ID_DESKTOP) desktops_pick(g_inst, hwnd);
+    else if (cmd == ID_TRAYAPPLY) trayicons_apply(hwnd);
     else if (cmd == ID_SETTINGS) settings_window_open(g_inst);
     else if (cmd == ID_EXIT) DestroyWindow(hwnd);
     else if (cmd == ID_EJECT_ALL || (cmd >= ID_EJECT && cmd < ID_EJECT + nd)) {
@@ -203,6 +207,7 @@ static void tray_menu(HWND hwnd)
 static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     if (msg == g_taskbarCreated && g_taskbarCreated) {      /* Explorer restarted */
+        trayicons_explorer_started();                       /* it has read the tray icon records */
         add_tray(hwnd);
         downloads_apply();
         return 0;
@@ -215,6 +220,7 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         mouse_start(hwnd);
         downloads_init(g_inst);
         downloads_apply();
+        trayicons_sweep(TRUE);
         return 0;
     case WM_RESULT: {
         Battery *b = (Battery *)lp;
@@ -350,6 +356,14 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show_cmd)
         StringFromGUID2(&s.desktop, g, 40);
         trace("active window %p: desktop %ls, can move %d, window on all %d, app on all %d (%ls)", (void *)w, g, s.canMove,
               s.windowPinned, s.appPinned, s.appId);
+        CloseHandle(g_log);
+        return 0;
+    }
+    if (argv && (v = arg_after(argc, argv, L"--tray")) != NULL) {   /* what the Tray icons jig would set; sets nothing */
+        open_log(v);
+        settings_load(&g_set);
+        if (!g_set.trayShowAll) { trace("tray icons: off in settings; checking as if on"); g_set.trayShowAll = 1; }
+        trace("tray icons: %d record(s) would change (hidden: \"%ls\")", trayicons_sweep(FALSE), g_set.trayHide);
         CloseHandle(g_log);
         return 0;
     }

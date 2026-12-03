@@ -88,6 +88,8 @@ typedef struct {
     wchar_t dlFolder[MAX_PATH]; /* "" = the Downloads folder */
     int dlCount;                /* how many of the newest items the panel shows */
     int dlSort;                 /* DL_SORT_* */
+    int trayShowAll;            /* Tray icons: show the icons Windows would hide (new ones too) */
+    wchar_t trayHide[512];      /* ...except these programs: "olk.exe;other.exe" ("" = none) */
     int appCount;               /* the workspace */
     App apps[MAX_APPS];
     int nextAppId;
@@ -159,6 +161,13 @@ typedef struct {
 #define TIMER_WORKSPACE 3
 #define TIMER_WEEKDAY 4
 void weekday_text(const SYSTEMTIME *t, wchar_t *out, int cch);   /* main.c: "WED", the user's short day name */
+
+/* ---------------------------------------------------------------- tray icons (trayicons.c) -------------------- */
+int  trayicons_want(const wchar_t *exePath, int current, const wchar_t *hide);   /* -1 leave it, 0 hide, 1 show */
+int  trayicons_sweep(BOOL write);                    /* set the records (or count what it would); how many */
+BOOL trayicons_pending(void);                        /* changed since Explorer started: "Apply" is offered */
+void trayicons_explorer_started(void);
+void trayicons_apply(HWND owner);                    /* asks, then restarts Explorer */
 HICON icon_weekday(const wchar_t *text);             /* icons.c: the weekday tray icon */
 int  monitors_list(MonitorDesc *out, int max);
 void hotcorner_init(HINSTANCE inst, HWND owner);

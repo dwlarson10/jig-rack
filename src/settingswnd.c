@@ -15,7 +15,7 @@
 #pragma comment(lib, "uxtheme.lib")
 #pragma comment(lib, "comdlg32.lib")
 
-enum { PAGE_MOUSE, PAGE_CORNERS, PAGE_DOWNLOADS, PAGE_WORKSPACE, PAGES };
+enum { PAGE_MOUSE, PAGE_CORNERS, PAGE_DOWNLOADS, PAGE_WORKSPACE, PAGE_TRAY, PAGES };
 
 static HINSTANCE g_inst;
 static HWND g_dlg, g_tab, g_pages[PAGES];
@@ -1197,6 +1197,66 @@ static INT_PTR CALLBACK downloads_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     return FALSE;
 }
 
+/* ---------------------------------------------------------------- Tray icons tab ------------------------------ */
+
+static void tray_fill(HWND h)
+{
+    g_filling = TRUE;
+    CheckDlgButton(h, IDC_TI_SHOWALL, g_set.trayShowAll ? BST_CHECKED : BST_UNCHECKED);
+    wchar_t t[ARRAYSIZE(g_set.trayHide) * 2];                          /* "a;b" shown one per line */
+    int k = 0;
+    for (const wchar_t *p = g_set.trayHide; *p && k < (int)ARRAYSIZE(t) - 3; p++) {
+        if (*p == L';') { t[k++] = L'\r'; t[k++] = L'\n'; } else t[k++] = *p;
+    }
+    t[k] = 0;
+    SetDlgItemTextW(h, IDC_TI_HIDE, t);
+    static const int ids[] = { IDC_TI_HIDELABEL, IDC_TI_HIDE, IDC_TI_APPLY };
+    for (int i = 0; i < (int)ARRAYSIZE(ids); i++) EnableWindow(GetDlgItem(h, ids[i]), g_set.trayShowAll);
+    g_filling = FALSE;
+}
+
+static INT_PTR CALLBACK tray_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
+{
+    (void)lp;
+    switch (msg) {
+    case WM_INITDIALOG:
+        SendDlgItemMessageW(h, IDC_TI_HIDE, EM_LIMITTEXT, ARRAYSIZE(g_set.trayHide) - 1, 0);
+        tray_fill(h);
+        return TRUE;
+    case WM_COMMAND:
+        if (g_filling) break;
+        switch (LOWORD(wp)) {
+        case IDC_TI_SHOWALL:
+            g_set.trayShowAll = IsDlgButtonChecked(h, IDC_TI_SHOWALL) == BST_CHECKED;
+            save_and_apply(0);
+            if (!g_snapshot) trayicons_sweep(TRUE);
+            tray_fill(h);
+            return TRUE;
+        case IDC_TI_HIDE:
+            if (HIWORD(wp) == EN_CHANGE) {                             /* lines -> "a;b" */
+                wchar_t t[ARRAYSIZE(g_set.trayHide)];
+                GetDlgItemTextW(h, IDC_TI_HIDE, t, ARRAYSIZE(t));
+                int k = 0;
+                for (const wchar_t *p = t; *p; p++) {
+                    if (*p == L'\r') continue;
+                    g_set.trayHide[k++] = *p == L'\n' ? L';' : *p;
+                }
+                g_set.trayHide[k] = 0;
+                save_and_apply(0);
+            } else if (HIWORD(wp) == EN_KILLFOCUS && !g_snapshot) {
+                trayicons_sweep(TRUE);
+            }
+            return TRUE;
+        case IDC_TI_APPLY:
+            trayicons_sweep(TRUE);
+            trayicons_apply(h);
+            return TRUE;
+        }
+        break;
+    }
+    return FALSE;
+}
+
 void settings_window_refresh(void)
 {
     if (g_pages[PAGE_DOWNLOADS]) dl_fill(g_pages[PAGE_DOWNLOADS]);
@@ -1230,9 +1290,9 @@ static INT_PTR CALLBACK main_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         SendMessageW(h, WM_SETICON, ICON_SMALL, (LPARAM)LoadImageW(g_inst, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON,
                      GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0));
         g_tab = GetDlgItem(h, IDC_TABS);
-        static const wchar_t *names[PAGES] = { L"Mouse", L"Hot Corners", L"Downloads", L"Workspace" };
-        static const int ids[PAGES] = { IDD_PAGE_MOUSE, IDD_PAGE_CORNERS, IDD_PAGE_DOWNLOADS, IDD_PAGE_WORKSPACE };
-        static const DLGPROC procs[PAGES] = { mouse_proc, corners_proc, downloads_proc, workspace_proc };
+        static const wchar_t *names[PAGES] = { L"Mouse", L"Hot Corners", L"Downloads", L"Workspace", L"Tray Icons" };
+        static const int ids[PAGES] = { IDD_PAGE_MOUSE, IDD_PAGE_CORNERS, IDD_PAGE_DOWNLOADS, IDD_PAGE_WORKSPACE, IDD_PAGE_TRAY };
+        static const DLGPROC procs[PAGES] = { mouse_proc, corners_proc, downloads_proc, workspace_proc, tray_proc };
         for (int k = 0; k < PAGES; k++) {
             TCITEMW ti = {0};
             ti.mask = TCIF_TEXT;
@@ -1340,7 +1400,7 @@ int settings_window_snapshots(HINSTANCE inst, const wchar_t *dir)
     for (int i = 0; i < 300 && g_searching; i++) pump(100);   /* up to 30 s for the mouse search */
     pump(300);
     static const wchar_t *names[PAGES] = { L"settings-mouse", L"settings-hot-corners", L"settings-downloads",
-                                           L"settings-workspace" };
+                                           L"settings-workspace", L"settings-tray-icons" };
     for (int k = 0; k < PAGES; k++) {
         TabCtrl_SetCurSel(g_tab, k);
         show_page(k);

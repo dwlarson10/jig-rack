@@ -196,6 +196,23 @@ Like the Workspace's all-desktops setting, this uses Explorer's own interfaces, 
 which change between Windows builds (these are 24H2's, checked on build 26300). If Jig Rack can't reach them, the
 item isn't in the menu.
 
+### Tray icons
+
+Windows 11 hides a new app's tray icon behind the ^ until you turn it on, so a program can run without you
+noticing it. On **Settings → Tray Icons**, tick **Show every app's tray icon** and Jig Rack turns on every icon
+Windows hasn't been told about, new ones included, except the programs you list under **Except these programs**
+(one per line: a file name such as `olk.exe` for the new Outlook, or the end of a path). Icons you've turned on or
+off yourself in Windows' Other system tray icons stay as you set them.
+
+Windows reads these settings only when Explorer starts, so changes show at your next sign-in. To see them now, use
+**Apply now** on the tab, or **Apply tray icon changes** on the tray menu (there when something has changed): it
+asks, then restarts Explorer, so the taskbar and Explorer windows close and reopen. To have the hidden ones gone
+completely rather than behind the ^, turn off **Hidden icon menu** in Windows' taskbar settings. Jig Rack checks
+at start and each time you open its tray menu; nothing runs in the background.
+
+Under the hood: each icon is a record in `HKCU\Control Panel\NotifyIconSettings`, whose `IsPromoted` value is 1
+(shown), 0 (hidden) or missing (not decided, so hidden).
+
 ### Weekday
 
 A second tray icon shows the day of the week (**WED**, in your language's short form), white on a dark taskbar
@@ -243,6 +260,7 @@ builds again.
 | `src\downloads.c` | The Downloads jig: the taskbar buttons, the panel and the right-click menu |
 | `src\workspace.c` | The Workspace jig: starting the apps and placing their windows |
 | `src\desktops.c` | Virtual desktops: an app on all of them, and Move window to desktop (Explorer's own, undocumented interfaces) |
+| `src\trayicons.c` | The Tray icons jig: Windows' show/hide record for each tray icon, and restarting Explorer to apply them |
 | `src\rescue.c` | The off-screen rescue |
 | `src\version.h` | The version (also in `src\jigrack.manifest`); a release zip is named `JigRack-<version>.zip` |
 | `src\icons.c` | The tray icons (GDI+), previews and the `.ico` |
@@ -270,6 +288,7 @@ ran) `HKCU\Software\JigRack`.
 | `JigRack.exe --snap-settings <folder>` | Opens the Settings window off-screen and saves each tab as a PNG. |
 | `JigRack.exe --devices <log file>` | Lists the Logitech mice found (receiver, slot, name, type, battery) in the log. |
 | `JigRack.exe --media <log file>` | Lists the drives the tray menu would offer to eject, in the log. Never ejects. |
+| `JigRack.exe --tray <log file>` | Lists the tray icon records the Tray icons jig would change, in the log. Changes nothing. |
 | `JigRack.exe --desktops <log file>` | Lists the virtual desktops and the active window's desktop and all-desktops state, in the log. Moves nothing. |
 | `JigRack.exe --downloads <command>` | What the Downloads button's right-click menu runs: `sort-name`, `sort-kind`, `sort-added`, `sort-modified`, `open` or `settings`, passed to the running copy. |
 | `JigRack.exe --offscreen <log file>` | Lists the windows the rescue would move, and where to, in the log. Moves nothing. |

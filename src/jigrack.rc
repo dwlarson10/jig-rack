@@ -112,6 +112,19 @@ BEGIN
     LTEXT           "Click the button for the newest items: click one to open it, or drag it out. Right-click the button to change the sort order or open the folder.", IDC_DL_NOTE, 7, 132, 282, 26
 END
 
+IDD_PAGE_TRAY DIALOGEX 0, 0, 296, 208
+STYLE DS_SETFONT | DS_CONTROL | WS_CHILD
+EXSTYLE WS_EX_CONTROLPARENT
+FONT 9, "Segoe UI", 400, 0, 0x1
+BEGIN
+    AUTOCHECKBOX    "&Show every app's tray icon, new ones too (Windows hides them behind the ^ at first)", IDC_TI_SHOWALL, 7, 8, 380, 10
+    LTEXT           "&Except these programs (one per line, for example olk.exe for the new Outlook):", IDC_TI_HIDELABEL, 19, 26, 360, 8
+    EDITTEXT        IDC_TI_HIDE, 19, 38, 200, 60, ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN | WS_VSCROLL
+    LTEXT           "Icons you've turned on or off yourself in Windows' settings stay as you set them. Windows reads this when Explorer starts: changes show at your next sign-in, or now with Apply.", IDC_TI_NOTE, 7, 106, 380, 18
+    LTEXT           "To have hidden icons gone rather than behind the ^, turn off Hidden icon menu in Windows' taskbar settings.", -1, 7, 128, 380, 10
+    PUSHBUTTON      "&Apply now (restarts Explorer)", IDC_TI_APPLY, 7, 146, 120, 14
+END
+
 IDD_PAGE_WORKSPACE DIALOGEX 0, 0, 400, 274
 STYLE DS_SETFONT | DS_CONTROL | WS_CHILD
 EXSTYLE WS_EX_CONTROLPARENT
