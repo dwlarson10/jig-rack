@@ -30,7 +30,6 @@
 #define ID_WORKSPACE 4
 #define ID_RESCUE    5
 #define ID_DESKTOP   6
-#define ID_TRAYAPPLY 7
 #define ID_EJECT     100                           /* + the drive's index in the menu's list */
 
 /* ---------------------------------------------------------------- log ----------------------------------------- */
@@ -136,6 +135,38 @@ static void add_weekday(HWND hwnd)
     weekday_refresh(hwnd);
 }
 
+/* ---------------------------------------------------------------- the security alert icon --------------------- */
+/* With "Security alert" on, Windows Security's shield is kept off the taskbar, and this warning icon is there only
+   while Windows Security reports a problem; its tooltip says what, and a click opens Windows Security. */
+
+static NOTIFYICONDATAW g_alert;
+static BOOL g_alertShown;
+
+void security_refresh(HWND hwnd, BOOL readd)
+{
+    wchar_t what[160], tip[128];
+    BOOL problem = g_set.traySecurity && trayicons_security_problem(what, ARRAYSIZE(what));
+    if (readd) g_alertShown = FALSE;                                  /* Explorer restarted: the icon is gone */
+    if (!problem) {
+        if (g_alertShown) { Shell_NotifyIconW(NIM_DELETE, &g_alert); g_alertShown = FALSE; trace("security: all well"); }
+        return;
+    }
+    swprintf_s(tip, ARRAYSIZE(tip), L"Windows Security: %s need%s attention", what, wcschr(what, L',') ? L"" : L"s");
+    ZeroMemory(&g_alert, sizeof g_alert);
+    g_alert.cbSize = sizeof g_alert;
+    g_alert.hWnd = hwnd;
+    g_alert.uID = 3;
+    g_alert.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE;
+    g_alert.uCallbackMessage = WM_TRAY;
+    SHSTOCKICONINFO si = { sizeof si };
+    if (SUCCEEDED(SHGetStockIconInfo(SIID_WARNING, SHGSI_ICON | SHGSI_SMALLICON, &si))) g_alert.hIcon = si.hIcon;
+    wcscpy_s(g_alert.szTip, ARRAYSIZE(g_alert.szTip), tip);
+    Shell_NotifyIconW(g_alertShown ? NIM_MODIFY : NIM_ADD, &g_alert);
+    if (si.hIcon) DestroyIcon(si.hIcon);
+    if (!g_alertShown) trace("security: %ls", tip);
+    g_alertShown = TRUE;
+}
+
 static void add_tray(HWND hwnd)
 {
     ZeroMemory(&g_nid, sizeof g_nid);
@@ -150,6 +181,12 @@ static void add_tray(HWND hwnd)
     Shell_NotifyIconW(NIM_ADD, &g_nid);
     tray_refresh();
     add_weekday(hwnd);
+    security_refresh(hwnd, TRUE);
+}
+
+HWND tray_window(void)
+{
+    return g_nid.hWnd;
 }
 
 /* A notification from the tray icon (an eject's result, apps that didn't open). */
@@ -177,8 +214,6 @@ static void tray_menu(HWND hwnd)
     }                                               /* the drives right in the menu: one click to eject */
     AppendMenuW(m, MF_STRING, ID_RESCUE, L"&Rescue off-screen windows");
     if (desktops_available()) AppendMenuW(m, MF_STRING, ID_DESKTOP, L"&Move window to desktop");
-    trayicons_sweep(TRUE);                          /* new tray icons since last time */
-    if (trayicons_pending()) AppendMenuW(m, MF_STRING, ID_TRAYAPPLY, L"A&pply tray icon changes (restarts Explorer)");
     AppendMenuW(m, MF_SEPARATOR, 0, NULL);
     for (int i = 0; i < nd; i++) AppendMenuW(m, MF_STRING, ID_EJECT + i, drives[i].label);
     if (nd > 1) AppendMenuW(m, MF_STRING, ID_EJECT_ALL, L"Eject &all disks");
@@ -193,7 +228,6 @@ static void tray_menu(HWND hwnd)
     if (cmd == ID_WORKSPACE) workspace_launch(hwnd);
     else if (cmd == ID_RESCUE) rescue_now();
     else if (cmd == ID_DESKTOP) desktops_pick(g_inst, hwnd);
-    else if (cmd == ID_TRAYAPPLY) trayicons_apply(hwnd);
     else if (cmd == ID_SETTINGS) settings_window_open(g_inst);
     else if (cmd == ID_EXIT) DestroyWindow(hwnd);
     else if (cmd == ID_EJECT_ALL || (cmd >= ID_EJECT && cmd < ID_EJECT + nd)) {
@@ -207,7 +241,6 @@ static void tray_menu(HWND hwnd)
 static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     if (msg == g_taskbarCreated && g_taskbarCreated) {      /* Explorer restarted */
-        trayicons_explorer_started();                       /* it has read the tray icon records */
         add_tray(hwnd);
         downloads_apply();
         return 0;
@@ -221,6 +254,14 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         downloads_init(g_inst);
         downloads_apply();
         trayicons_sweep(TRUE);
+        trayicons_start(hwnd);
+        security_refresh(hwnd, FALSE);
+        return 0;
+    case WM_TRAYICONS:                                      /* a record changed: a new app's icon, say */
+        trayicons_sweep(TRUE);
+        return 0;
+    case WM_SECURITY:
+        security_refresh(hwnd, FALSE);
         return 0;
     case WM_RESULT: {
         Battery *b = (Battery *)lp;
@@ -240,6 +281,10 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     }
     case WM_TRAY:
+        if (wp == 3 && (LOWORD(lp) == WM_LBUTTONUP || LOWORD(lp) == NIN_SELECT || LOWORD(lp) == NIN_KEYSELECT)) {
+            ShellExecuteW(NULL, NULL, L"windowsdefender:", NULL, NULL, SW_SHOWNORMAL);   /* the alert: Windows Security */
+            return 0;
+        }
         switch (LOWORD(lp)) {
         case WM_LBUTTONDBLCLK: settings_window_open(g_inst); break;
         case WM_RBUTTONUP: case WM_CONTEXTMENU: tray_menu(hwnd); break;
@@ -271,6 +316,8 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (settings_window()) DestroyWindow(settings_window());
         Shell_NotifyIconW(NIM_DELETE, &g_nid);
         Shell_NotifyIconW(NIM_DELETE, &g_day);
+        if (g_alertShown) Shell_NotifyIconW(NIM_DELETE, &g_alert);
+        trayicons_stop();
         KillTimer(hwnd, TIMER_WEEKDAY);
         if (g_icon) DestroyIcon(g_icon);
         if (g_dayIcon) DestroyIcon(g_dayIcon);
@@ -362,7 +409,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show_cmd)
     if (argv && (v = arg_after(argc, argv, L"--tray")) != NULL) {   /* what the Tray icons jig would set; sets nothing */
         open_log(v);
         settings_load(&g_set);
-        if (!g_set.trayShowAll) { trace("tray icons: off in settings; checking as if on"); g_set.trayShowAll = 1; }
+        if (!g_set.trayShowNew && !g_set.trayHideOn && !g_set.traySecurity) { trace("tray icons: all off in settings; checking as if Show new were on"); g_set.trayShowNew = 1; }
         trace("tray icons: %d record(s) would change (hidden: \"%ls\")", trayicons_sweep(FALSE), g_set.trayHide);
         CloseHandle(g_log);
         return 0;

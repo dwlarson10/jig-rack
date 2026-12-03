@@ -996,16 +996,22 @@ static void test_downloads(void)
     EXPECT(!wcscmp(d1, L"WED") && !wcscmp(d2, L"SUN"), "weekday: the short day name in capitals (WED, SUN; English)");
     EXPECT(di != NULL, "weekday: its tray icon is drawn");
 
-    const wchar_t *hide = L"olk.exe;\\Vendor\\tray.exe";
-    EXPECT(trayicons_want(L"C:\\Program Files\\App\\app.exe", -1, hide) == 1 &&
-           trayicons_want(L"C:\\Program Files\\App\\app.exe", 0, hide) == -1 &&
-           trayicons_want(L"C:\\Program Files\\App\\app.exe", 1, hide) == -1 &&
-           trayicons_want(L"C:\\Program Files\\WindowsApps\\Microsoft.OutlookForWindows\\OLK.EXE", 1, hide) == 0 &&
-           trayicons_want(L"{F38BF404-1D43-42F2-9305-67DE0B28FC23}\\olk.exe", -1, hide) == 0 &&
-           trayicons_want(L"C:\\x\\olk.exe", 0, hide) == -1 &&
-           trayicons_want(L"C:\\x\\Vendor\\tray.exe", 1, hide) == 0 && trayicons_want(L"C:\\x\\Other\\tray.exe", -1, hide) == 1 &&
-           trayicons_want(L"C:\\x\\notolk.exe", -1, hide) == 1,
-           "tray icons: undecided shown, Windows' own choices kept, listed programs hidden (by name or path end)");
+    const wchar_t *hide = L"olk.exe;\\Vendor\\tray.exe;{7820AE78-23E3-4229-82C1-E41CB67D5B9C}";
+    const wchar_t *app = L"C:\\Program Files\\App\\app.exe", *ex = L"{F38BF404-1D43-42F2-9305-67DE0B28FC23}\\explorer.exe";
+    const wchar_t *eject = L"{7820AE78-23E3-4229-82C1-E41CB67D5B9C}", *shield = L"C:\\Windows\\System32\\SecurityHealthSystray.exe";
+#define WANT(exe, guid, cur, showNew, hideOn, sec) trayicons_want(exe, guid, cur, showNew, hideOn, hide, sec)
+    EXPECT(WANT(app, L"", -1, 1, 1, 0) == 1 && WANT(app, L"", 0, 1, 1, 0) == -1 && WANT(app, L"", 1, 1, 1, 0) == -1 &&
+           WANT(app, L"", -1, 0, 1, 0) == -1 &&
+           WANT(L"C:\\Program Files\\WindowsApps\\Microsoft.OutlookForWindows\\OLK.EXE", L"", 1, 1, 1, 0) == 0 &&
+           WANT(L"{F38BF404-1D43-42F2-9305-67DE0B28FC23}\\olk.exe", L"", -1, 0, 1, 0) == 0 &&
+           WANT(L"C:\\x\\olk.exe", L"", 0, 1, 1, 0) == -1 && WANT(L"C:\\x\\olk.exe", L"", 1, 1, 0, 0) == -1 &&
+           WANT(L"C:\\x\\Vendor\\tray.exe", L"", 1, 1, 1, 0) == 0 && WANT(L"C:\\x\\Other\\tray.exe", L"", -1, 1, 1, 0) == 1 &&
+           WANT(L"C:\\x\\notolk.exe", L"", -1, 1, 1, 0) == 1 &&
+           WANT(ex, eject, 1, 1, 1, 0) == 0 && WANT(ex, L"{6DA68F06-00F1-4E6E-8158-7F1FFD4F9DB9}", 1, 1, 1, 0) == -1 &&
+           WANT(shield, L"", 1, 1, 0, 1) == 0 && WANT(shield, L"", 1, 1, 0, 0) == -1,
+           "tray icons: new ones shown, Windows' own choices kept, listed ones hidden (name, path end or GUID), the "
+           "shield hidden with the security alert; each switch on its own");
+#undef WANT
     if (di) DestroyIcon(di);
 }
 

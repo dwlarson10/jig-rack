@@ -125,8 +125,10 @@ void settings_load(Settings *s)
     if (s->dlCount > 100) s->dlCount = 100;
     get_str(L"Downloads", L"Sort", v, 64);
     s->dlSort = find_key(v, SORT_KEYS, DL_SORTS, DL_SORT_ADDED);
-    s->trayShowAll = get_int(L"TrayIcons", L"ShowAll", 0) != 0;
+    s->trayShowNew = get_int(L"TrayIcons", L"ShowNew", get_int(L"TrayIcons", L"ShowAll", 0)) != 0;   /* 1.3.6 test builds: ShowAll */
+    s->trayHideOn = get_int(L"TrayIcons", L"HideOn", 0) != 0;
     get_str(L"TrayIcons", L"Hide", s->trayHide, ARRAYSIZE(s->trayHide));
+    s->traySecurity = get_int(L"TrayIcons", L"SecurityAlert", 0) != 0;
 
     s->appCount = get_int(L"Workspace", L"Count", 0);
     if (s->appCount < 0) s->appCount = 0;
@@ -257,8 +259,11 @@ BOOL settings_save(const Settings *s)
     ok &= put(L"Downloads", L"Folder", s->dlFolder);
     ok &= put_int(L"Downloads", L"Count", s->dlCount);
     ok &= put(L"Downloads", L"Sort", SORT_KEYS[s->dlSort]);
-    ok &= put_int(L"TrayIcons", L"ShowAll", s->trayShowAll);
+    WritePrivateProfileStringW(L"TrayIcons", L"ShowAll", NULL, g_file);
+    ok &= put_int(L"TrayIcons", L"ShowNew", s->trayShowNew);
+    ok &= put_int(L"TrayIcons", L"HideOn", s->trayHideOn);
     ok &= put(L"TrayIcons", L"Hide", s->trayHide);
+    ok &= put_int(L"TrayIcons", L"SecurityAlert", s->traySecurity);
     ok &= put_int(L"Workspace", L"Count", s->appCount);
     ok &= put_int(L"Workspace", L"NextId", s->nextAppId);
     for (int i = 0; i < MAX_APPS; i++) {

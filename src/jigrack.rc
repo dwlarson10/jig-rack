@@ -117,12 +117,12 @@ STYLE DS_SETFONT | DS_CONTROL | WS_CHILD
 EXSTYLE WS_EX_CONTROLPARENT
 FONT 9, "Segoe UI", 400, 0, 0x1
 BEGIN
-    AUTOCHECKBOX    "&Show every app's tray icon, new ones too (Windows hides them behind the ^ at first)", IDC_TI_SHOWALL, 7, 8, 380, 10
-    LTEXT           "&Except these programs (one per line, for example olk.exe for the new Outlook):", IDC_TI_HIDELABEL, 19, 26, 360, 8
-    EDITTEXT        IDC_TI_HIDE, 19, 38, 200, 60, ES_MULTILINE | ES_AUTOVSCROLL | ES_WANTRETURN | WS_VSCROLL
-    LTEXT           "Icons you've turned on or off yourself in Windows' settings stay as you set them. Windows reads this when Explorer starts: changes show at your next sign-in, or now with Apply.", IDC_TI_NOTE, 7, 106, 380, 18
-    LTEXT           "To have hidden icons gone rather than behind the ^, turn off Hidden icon menu in Windows' taskbar settings.", -1, 7, 128, 380, 10
-    PUSHBUTTON      "&Apply now (restarts Explorer)", IDC_TI_APPLY, 7, 146, 120, 14
+    AUTOCHECKBOX    "&Show new apps' tray icons", IDC_TI_SHOWNEW, 7, 8, 280, 10
+    AUTOCHECKBOX    "Always &hide:", IDC_TI_HIDEON, 7, 26, 280, 10
+    LISTBOX         IDC_TI_HIDE, 19, 40, 200, 72, LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | WS_VSCROLL | WS_BORDER | WS_TABSTOP
+    PUSHBUTTON      "+", IDC_TI_ADD, 223, 40, 22, 14
+    PUSHBUTTON      "-", IDC_TI_DEL, 223, 58, 22, 14
+    AUTOCHECKBOX    "Security &alert: a warning icon only when Windows Security needs attention", IDC_TI_SECURITY, 7, 122, 380, 10
 END
 
 IDD_PAGE_WORKSPACE DIALOGEX 0, 0, 400, 274

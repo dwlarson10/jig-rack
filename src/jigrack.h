@@ -88,8 +88,10 @@ typedef struct {
     wchar_t dlFolder[MAX_PATH]; /* "" = the Downloads folder */
     int dlCount;                /* how many of the newest items the panel shows */
     int dlSort;                 /* DL_SORT_* */
-    int trayShowAll;            /* Tray icons: show the icons Windows would hide (new ones too) */
-    wchar_t trayHide[512];      /* ...except these programs: "olk.exe;other.exe" ("" = none) */
+    int trayShowNew;            /* Tray icons: turn on icons Windows hasn't been told about */
+    int trayHideOn;             /* keep these programs' icons off: */
+    wchar_t trayHide[1024];     /* "olk.exe;{7820AE78-...}" (file names, or GUIDs for Windows' own icons) */
+    int traySecurity;           /* Windows Security's shield off; Jig Rack's alert icon while there's a problem */
     int appCount;               /* the workspace */
     App apps[MAX_APPS];
     int nextAppId;
@@ -163,11 +165,20 @@ typedef struct {
 void weekday_text(const SYSTEMTIME *t, wchar_t *out, int cch);   /* main.c: "WED", the user's short day name */
 
 /* ---------------------------------------------------------------- tray icons (trayicons.c) -------------------- */
-int  trayicons_want(const wchar_t *exePath, int current, const wchar_t *hide);   /* -1 leave it, 0 hide, 1 show */
+#define WM_TRAYICONS (WM_APP + 50)      /* the tray icon records changed */
+#define WM_SECURITY  (WM_APP + 51)      /* Windows Security's status changed */
+typedef struct { wchar_t key[MAX_PATH]; wchar_t name[128]; } TrayProgram;   /* "olk.exe" or "{GUID}"; "Microsoft Outlook" */
+int  trayicons_want(const wchar_t *exePath, const wchar_t *guid, int current, BOOL showNew, BOOL hideOn,
+                    const wchar_t *hide, BOOL security);    /* -1 leave it, 0 hide, 1 show */
 int  trayicons_sweep(BOOL write);                    /* set the records (or count what it would); how many */
-BOOL trayicons_pending(void);                        /* changed since Explorer started: "Apply" is offered */
-void trayicons_explorer_started(void);
-void trayicons_apply(HWND owner);                    /* asks, then restarts Explorer */
+void trayicons_reveal(const wchar_t *list);          /* turn these back on ("a;b") */
+int  trayicons_programs(TrayProgram *out, int max);  /* the programs with tray icons, by name */
+void trayicons_name(const wchar_t *key, wchar_t *out, int cch);
+void trayicons_start(HWND notify);                   /* watch the records and Windows Security */
+void trayicons_stop(void);
+BOOL trayicons_security_problem(wchar_t *what, int cch);   /* "antivirus, firewall"; FALSE when all is well */
+void security_refresh(HWND hwnd, BOOL readd);        /* main.c: the alert icon, shown only while there's a problem */
+HWND tray_window(void);                              /* main.c: Jig Rack's tray window */
 HICON icon_weekday(const wchar_t *text);             /* icons.c: the weekday tray icon */
 int  monitors_list(MonitorDesc *out, int max);
 void hotcorner_init(HINSTANCE inst, HWND owner);
