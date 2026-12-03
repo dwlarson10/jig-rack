@@ -186,10 +186,11 @@ by name, as Task View does (an unnamed one is "Desktop 1" and so on; the window'
 **Show on all desktops**, ticked when the window is on all of them: choose it to switch that on or off. Choose a
 desktop and the window goes there (off all desktops, if it was on them); you stay where you are.
 
-It changes only the window you picked. To put every window of an app on all desktops, use the app's box on the
-Workspace tab. While a whole app is on all desktops (set there, or in Task View), its windows show everywhere
-whatever is set for each one, so the menu shows **Show on all desktops (set for the whole app)** ticked and greyed,
-and the desktops greyed.
+It changes only the window you picked, and never your settings. To put every window of an app on all desktops,
+use the app's box on the Workspace tab. If the picked window's app is on all desktops as a whole (that box, or Task
+View), moving it or unticking **Show on all desktops** takes that one window out: the app's other open windows stay
+on all desktops as they are, but the app as a whole no longer is, so windows it opens later aren't, until the next
+**Launch workspace** puts it back.
 
 Like the Workspace's all-desktops setting, this uses Explorer's own interfaces, which Windows doesn't document and
 which change between Windows builds (these are 24H2's, checked on build 26300). If Jig Rack can't reach them, the

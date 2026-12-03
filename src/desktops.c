@@ -216,6 +216,55 @@ BOOL desktops_move_window(HWND w, const GUID *to)
     return SUCCEEDED(hr);
 }
 
+/* The desktop being shown now. */
+static BOOL current_desktop(GUID *out)
+{
+    void *m = shell_service(&SID_DesktopManager, &IID_DesktopManager), *d = NULL;
+    HRESULT hr = m ? ((ObjFn)SLOT(m, 6))(m, &d) : E_FAIL;
+    if (SUCCEEDED(hr) && d) { hr = ((GetIdFn)SLOT(d, 4))(d, out); RELEASE(d); }
+    if (m) RELEASE(m);
+    return SUCCEEDED(hr) && d;
+}
+
+/* Taking one window of an app that's on all desktops as a whole out of that: Windows can't exempt one window, so the
+   app's setting is ended and each of its other open windows is put on all desktops by itself, leaving them as they
+   were. (A Workspace launch sets the whole app again.) */
+typedef struct { HWND keep; wchar_t path[MAX_PATH]; HWND found[64]; int n; } SiblingCtx;
+
+static BOOL exe_of(HWND w, wchar_t *out, DWORD cch)
+{
+    DWORD pid = 0;
+    GetWindowThreadProcessId(w, &pid);
+    HANDLE p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    BOOL ok = p && QueryFullProcessImageNameW(p, 0, out, &cch);
+    if (p) CloseHandle(p);
+    return ok;
+}
+
+static BOOL CALLBACK sibling_enum(HWND w, LPARAM lp)
+{
+    SiblingCtx *c = (SiblingCtx *)lp;
+    wchar_t path[MAX_PATH];
+    if (w == c->keep || c->n >= (int)ARRAYSIZE(c->found) || !IsWindowVisible(w) || GetWindow(w, GW_OWNER) ||
+        !GetWindowTextLengthW(w)) return TRUE;
+    if (exe_of(w, path, MAX_PATH) && !_wcsicmp(path, c->path)) c->found[c->n++] = w;
+    return TRUE;
+}
+
+static BOOL leave_app_setting(HWND w, const wchar_t *appId)
+{
+    SiblingCtx c = { w, L"", { 0 }, 0 };
+    exe_of(w, c.path, MAX_PATH);
+    if (c.path[0]) EnumWindows(sibling_enum, (LPARAM)&c);
+    int kept = 0;
+    for (int i = 0; i < c.n; i++) {
+        wchar_t id[130];
+        if (desktops_app_id(c.found[i], id, ARRAYSIZE(id)) && !wcscmp(id, appId) && desktops_pin_window(c.found[i], TRUE)) kept++;
+    }
+    trace("desktops: %ls: %d other window(s) kept on all desktops one by one; the app's own setting ends", appId, kept);
+    return desktops_pin_app(appId, FALSE);
+}
+
 /* ---------------------------------------------------------------- picking a window ---------------------------- */
 
 /* "Move window to desktop": a see-through cover over every screen with a crosshair; the window under the mouse is
@@ -292,9 +341,10 @@ static void desktop_menu(HWND w, POINT pt)
     if (n < 0) { tray_notify(FALSE, L"Move window to desktop", L"Windows didn't list its desktops."); return; }
     DesktopState s;
     desktops_window_state(w, &s);
-    /* Only this window is changed here. An app set to be on all desktops as a whole (the Workspace tab's box, or
-       Task View) shows every window everywhere whatever is set per window, so then there's nothing to change. */
-    BOOL pinned = s.windowPinned || s.appPinned, app = s.appPinned;
+    /* Only this window is changed here, never a setting. If its app is on all desktops as a whole (the Workspace's
+       box, or Task View), this window leaves that: the app's other open windows stay as they are (leave_app_setting),
+       and a Workspace launch sets the whole app again. */
+    BOOL pinned = s.windowPinned || s.appPinned;
     enum { ALL = 1, DESK = 100 };
     HMENU m = CreatePopupMenu();
     GetWindowTextW(w, title, 60);
@@ -305,22 +355,30 @@ static void desktop_menu(HWND w, POINT pt)
     for (int i = 0; i < n; i++) {
         desktops_menu_label(i + 1, names[i], t, ARRAYSIZE(t));
         BOOL here = !pinned && IsEqualGUID(&ids[i], &s.desktop);
-        AppendMenuW(m, MF_STRING | (here ? MF_CHECKED | MF_GRAYED : 0) | (s.canMove && !app ? 0 : MF_GRAYED), DESK + i, t);
+        AppendMenuW(m, MF_STRING | (here ? MF_CHECKED | MF_GRAYED : 0) | (s.canMove ? 0 : MF_GRAYED), DESK + i, t);
     }
     AppendMenuW(m, MF_SEPARATOR, 0, NULL);
-    AppendMenuW(m, MF_STRING | (pinned ? MF_CHECKED : 0) | (app ? MF_GRAYED : 0), ALL,
-                app ? L"Show on &all desktops (set for the whole app)" : L"Show on &all desktops");
+    AppendMenuW(m, MF_STRING | (pinned ? MF_CHECKED : 0), ALL, L"Show on &all desktops");
     SetForegroundWindow(g_owner);
     int cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_RIGHTBUTTON, pt.x, pt.y, 0, g_owner, NULL);
     DestroyMenu(m);
     PostMessageW(g_owner, WM_NULL, 0, 0);
     wchar_t why[160] = L"";
-    if (cmd == ALL) {                                                 /* ticked: take it off; else put it on */
-        if (!desktops_pin_window(w, !pinned))
-            wcscpy_s(why, ARRAYSIZE(why), pinned ? L"Windows didn't take it off all desktops." : L"Windows didn't put it on all desktops.");
+    GUID to;
+    BOOL move = FALSE;
+    if (cmd == ALL && !pinned) {
+        if (!desktops_pin_window(w, TRUE)) wcscpy_s(why, ARRAYSIZE(why), L"Windows didn't put it on all desktops.");
+    } else if (cmd == ALL) {                                          /* ticked: off all desktops, onto this one */
+        move = current_desktop(&to);
+        if (!move) wcscpy_s(why, ARRAYSIZE(why), L"Windows didn't say which desktop is showing.");
     } else if (cmd >= DESK && cmd < DESK + n) {
-        if (s.windowPinned) desktops_pin_window(w, FALSE);            /* on one desktop now, not all */
-        if (!desktops_move_window(w, &ids[cmd - DESK])) wcscpy_s(why, ARRAYSIZE(why), L"Windows didn't move it.");
+        to = ids[cmd - DESK];
+        move = TRUE;
+    }
+    if (move) {
+        if (s.appPinned) leave_app_setting(w, s.appId);
+        if (pinned) desktops_pin_window(w, FALSE);
+        if (!desktops_move_window(w, &to)) wcscpy_s(why, ARRAYSIZE(why), L"Windows didn't move it.");
     }
     if (why[0]) tray_notify(FALSE, L"Move window to desktop", why);
 }
