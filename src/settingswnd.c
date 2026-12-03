@@ -15,7 +15,7 @@
 #pragma comment(lib, "uxtheme.lib")
 #pragma comment(lib, "comdlg32.lib")
 
-enum { PAGE_MOUSE, PAGE_CORNERS, PAGE_DOWNLOADS, PAGE_WORKSPACE, PAGES };
+enum { PAGE_MOUSE, PAGE_CORNERS, PAGE_DOWNLOADS, PAGE_WORKSPACE, PAGE_TRAY, PAGES };
 
 static HINSTANCE g_inst;
 static HWND g_dlg, g_tab, g_pages[PAGES];
@@ -1197,6 +1197,141 @@ static INT_PTR CALLBACK downloads_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
     return FALSE;
 }
 
+/* ---------------------------------------------------------------- Tray icons tab ------------------------------ */
+
+/* The hide list is "a;b;c" in the settings; these get, add and remove its entries. */
+static int hide_entry(int i, wchar_t *out, int cch)
+{
+    const wchar_t *p = g_set.trayHide;
+    for (int k = 0; *p; k++) {
+        const wchar_t *e = wcschr(p, L';');
+        size_t n = e ? (size_t)(e - p) : wcslen(p);
+        if (k == i) { wcsncpy_s(out, cch, p, n < (size_t)cch ? n : (size_t)cch - 1); return 1; }
+        if (!e) break;
+        p = e + 1;
+    }
+    return 0;
+}
+
+static void hide_remove(int i)
+{
+    wchar_t rest[ARRAYSIZE(g_set.trayHide)] = L"", e[MAX_PATH];
+    for (int k = 0; hide_entry(k, e, MAX_PATH); k++) {
+        if (k == i) continue;
+        if (rest[0]) wcscat_s(rest, ARRAYSIZE(rest), L";");
+        wcscat_s(rest, ARRAYSIZE(rest), e);
+    }
+    wcscpy_s(g_set.trayHide, ARRAYSIZE(g_set.trayHide), rest);
+}
+
+static void tray_fill(HWND h)
+{
+    g_filling = TRUE;
+    CheckDlgButton(h, IDC_TI_SHOWNEW, g_set.trayShowNew ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(h, IDC_TI_HIDEON, g_set.trayHideOn ? BST_CHECKED : BST_UNCHECKED);
+    CheckDlgButton(h, IDC_TI_SECURITY, g_set.traySecurity ? BST_CHECKED : BST_UNCHECKED);
+    HWND lb = GetDlgItem(h, IDC_TI_HIDE);
+    int sel = (int)SendMessageW(lb, LB_GETCURSEL, 0, 0);
+    SendMessageW(lb, LB_RESETCONTENT, 0, 0);
+    wchar_t e[MAX_PATH], name[128];
+    for (int k = 0; hide_entry(k, e, MAX_PATH); k++) {
+        trayicons_name(e, name, ARRAYSIZE(name));
+        SendMessageW(lb, LB_ADDSTRING, 0, (LPARAM)name);
+    }
+    int n = (int)SendMessageW(lb, LB_GETCOUNT, 0, 0);
+    if (sel >= n) sel = n - 1;
+    SendMessageW(lb, LB_SETCURSEL, sel, 0);
+    EnableWindow(lb, g_set.trayHideOn);
+    EnableWindow(GetDlgItem(h, IDC_TI_ADD), g_set.trayHideOn);
+    EnableWindow(GetDlgItem(h, IDC_TI_DEL), g_set.trayHideOn && sel >= 0);
+    g_filling = FALSE;
+}
+
+/* "+": the programs that have tray icons, not on the list yet. */
+static void tray_add(HWND h)
+{
+    TrayProgram all[64];
+    int n = trayicons_programs(all, 64), shown = 0;
+    HMENU m = CreatePopupMenu();
+    for (int i = 0; i < n; i++) {
+        wchar_t e[MAX_PATH];
+        BOOL there = FALSE;
+        for (int k = 0; hide_entry(k, e, MAX_PATH); k++) if (!_wcsicmp(e, all[i].key)) there = TRUE;
+        if (there) continue;
+        wchar_t t[160];
+        swprintf_s(t, ARRAYSIZE(t), L"%s", all[i].name);
+        for (wchar_t *c = t; *c; c++) if (*c == L'&') *c = L'+';
+        AppendMenuW(m, MF_STRING, 100 + i, t);
+        shown++;
+    }
+    if (!shown) AppendMenuW(m, MF_STRING | MF_GRAYED, 0, L"(every program with a tray icon is on the list)");
+    RECT r;
+    GetWindowRect(GetDlgItem(h, IDC_TI_ADD), &r);
+    int cmd = TrackPopupMenu(m, TPM_RETURNCMD | TPM_LEFTBUTTON, r.left, r.bottom, 0, h, NULL);
+    DestroyMenu(m);
+    if (cmd < 100 || cmd >= 100 + n) return;
+    if (wcslen(g_set.trayHide) + wcslen(all[cmd - 100].key) + 2 >= ARRAYSIZE(g_set.trayHide)) return;
+    if (g_set.trayHide[0]) wcscat_s(g_set.trayHide, ARRAYSIZE(g_set.trayHide), L";");
+    wcscat_s(g_set.trayHide, ARRAYSIZE(g_set.trayHide), all[cmd - 100].key);
+    save_and_apply(0);
+    if (!g_snapshot) trayicons_sweep(TRUE);                              /* off at once */
+    tray_fill(h);
+}
+
+static INT_PTR CALLBACK tray_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
+{
+    (void)lp;
+    switch (msg) {
+    case WM_INITDIALOG:
+        tray_fill(h);
+        return TRUE;
+    case WM_COMMAND: {
+        if (g_filling) break;
+        int id = LOWORD(wp);
+        BOOL on = IsDlgButtonChecked(h, id) == BST_CHECKED;
+        switch (id) {
+        case IDC_TI_SHOWNEW:
+            g_set.trayShowNew = on;
+            save_and_apply(0);
+            if (!g_snapshot) trayicons_sweep(TRUE);
+            return TRUE;
+        case IDC_TI_HIDEON:
+            g_set.trayHideOn = on;
+            save_and_apply(0);
+            if (!g_snapshot) { if (on) trayicons_sweep(TRUE); else trayicons_reveal(g_set.trayHide); }
+            tray_fill(h);
+            return TRUE;
+        case IDC_TI_SECURITY:
+            g_set.traySecurity = on;
+            save_and_apply(0);
+            if (!g_snapshot) {
+                if (on) trayicons_sweep(TRUE); else trayicons_reveal(L"SecurityHealthSystray.exe");   /* the shield back */
+                security_refresh(tray_window(), FALSE);
+            }
+            return TRUE;
+        case IDC_TI_HIDE:
+            if (HIWORD(wp) == LBN_SELCHANGE) EnableWindow(GetDlgItem(h, IDC_TI_DEL), TRUE);
+            return TRUE;
+        case IDC_TI_ADD:
+            tray_add(h);
+            return TRUE;
+        case IDC_TI_DEL: {
+            int i = (int)SendDlgItemMessageW(h, IDC_TI_HIDE, LB_GETCURSEL, 0, 0);
+            wchar_t e[MAX_PATH];
+            if (i < 0 || !hide_entry(i, e, MAX_PATH)) return TRUE;
+            hide_remove(i);
+            save_and_apply(0);
+            if (!g_snapshot) trayicons_reveal(e);                       /* back on at once */
+            tray_fill(h);
+            return TRUE;
+        }
+        }
+        break;
+    }
+    }
+    return FALSE;
+}
+
 void settings_window_refresh(void)
 {
     if (g_pages[PAGE_DOWNLOADS]) dl_fill(g_pages[PAGE_DOWNLOADS]);
@@ -1230,9 +1365,9 @@ static INT_PTR CALLBACK main_proc(HWND h, UINT msg, WPARAM wp, LPARAM lp)
         SendMessageW(h, WM_SETICON, ICON_SMALL, (LPARAM)LoadImageW(g_inst, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON,
                      GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0));
         g_tab = GetDlgItem(h, IDC_TABS);
-        static const wchar_t *names[PAGES] = { L"Mouse", L"Hot Corners", L"Downloads", L"Workspace" };
-        static const int ids[PAGES] = { IDD_PAGE_MOUSE, IDD_PAGE_CORNERS, IDD_PAGE_DOWNLOADS, IDD_PAGE_WORKSPACE };
-        static const DLGPROC procs[PAGES] = { mouse_proc, corners_proc, downloads_proc, workspace_proc };
+        static const wchar_t *names[PAGES] = { L"Mouse", L"Hot Corners", L"Downloads", L"Workspace", L"Tray Icons" };
+        static const int ids[PAGES] = { IDD_PAGE_MOUSE, IDD_PAGE_CORNERS, IDD_PAGE_DOWNLOADS, IDD_PAGE_WORKSPACE, IDD_PAGE_TRAY };
+        static const DLGPROC procs[PAGES] = { mouse_proc, corners_proc, downloads_proc, workspace_proc, tray_proc };
         for (int k = 0; k < PAGES; k++) {
             TCITEMW ti = {0};
             ti.mask = TCIF_TEXT;
@@ -1340,7 +1475,7 @@ int settings_window_snapshots(HINSTANCE inst, const wchar_t *dir)
     for (int i = 0; i < 300 && g_searching; i++) pump(100);   /* up to 30 s for the mouse search */
     pump(300);
     static const wchar_t *names[PAGES] = { L"settings-mouse", L"settings-hot-corners", L"settings-downloads",
-                                           L"settings-workspace" };
+                                           L"settings-workspace", L"settings-tray-icons" };
     for (int k = 0; k < PAGES; k++) {
         TabCtrl_SetCurSel(g_tab, k);
         show_page(k);
