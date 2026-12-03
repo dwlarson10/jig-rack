@@ -196,6 +196,14 @@ Like the Workspace's all-desktops setting, this uses Explorer's own interfaces, 
 which change between Windows builds (these are 24H2's, checked on build 26300). If Jig Rack can't reach them, the
 item isn't in the menu.
 
+### Weekday
+
+A second tray icon shows the day of the week (**WED**, in your language's short form), white on a dark taskbar
+and dark on a light one; its tooltip is the full date. It changes at midnight, and after the PC wakes or the clock
+is changed. Windows puts a new tray icon in the hidden overflow at first: to keep it beside the clock, turn it on
+under Settings → Personalization → Taskbar → Other system tray icons (it's listed as Jig Rack), then drag it next to
+the clock if you like. It shows on the main taskbar only, as all tray icons do. Its right-click menu is Jig Rack's.
+
 ## Tray menu and settings
 
 The tray icon is the Jig Rack icon (a workshop pegboard with a wrench and a screwdriver), or the mouse battery

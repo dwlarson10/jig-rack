@@ -157,6 +157,9 @@ typedef struct {
 
 #define TIMER_CORNER 2
 #define TIMER_WORKSPACE 3
+#define TIMER_WEEKDAY 4
+void weekday_text(const SYSTEMTIME *t, wchar_t *out, int cch);   /* main.c: "WED", the user's short day name */
+HICON icon_weekday(const wchar_t *text);             /* icons.c: the weekday tray icon */
 int  monitors_list(MonitorDesc *out, int max);
 void hotcorner_init(HINSTANCE inst, HWND owner);
 void hotcorner_apply(void);                     /* g_set's rules changed, or the monitors did */
