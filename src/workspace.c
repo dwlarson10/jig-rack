@@ -512,57 +512,27 @@ HBITMAP workspace_app_icon(const App *a, int size)
 
 /* ---------------------------------------------------------------- all desktops -------------------------------- */
 
-/* Puts the app on all virtual desktops if it's set to be, learning its app ID from its window w (found if NULL)
-   when it's open. unpin: the box was just cleared, so take it off them too (a launch leaves an app that isn't set
-   to be on all desktops as Windows has it). TRUE if the app ID it learned is new, to be saved. */
-static BOOL apply_desktops(App *a, HWND w, BOOL unpin)
+/* Puts the app on all virtual desktops if its box is ticked. unpin: the box was just cleared, so take it off them
+   (a launch leaves an app whose box isn't ticked as Windows has it). The app is named by its app ID, from its open
+   window w (found if NULL), or a Store app's from its command. The settings are never written here: they change
+   only when they're edited. */
+static void apply_desktops(const App *a, HWND w, BOOL unpin)
 {
-    if (!a->allDesktops && !unpin) return FALSE;
-    BOOL learned = FALSE;
-    wchar_t id[ARRAYSIZE(a->appId)];
+    if (!a->allDesktops && !unpin) return;
+    wchar_t id[130] = L"";
     if (!w) w = workspace_find(a);
-    if (w && desktops_app_id(w, id, ARRAYSIZE(id)) && wcscmp(id, a->appId)) {
-        wcscpy_s(a->appId, ARRAYSIZE(a->appId), id);
-        learned = TRUE;
-    } else if (!a->appId[0] && store_id(a)) {                         /* a Store app's ID is its command's */
-        wcscpy_s(a->appId, ARRAYSIZE(a->appId), store_id(a));
-        learned = TRUE;
+    if (!(w && desktops_app_id(w, id, ARRAYSIZE(id))) && store_id(a)) wcsncpy_s(id, ARRAYSIZE(id), store_id(a), _TRUNCATE);
+    if (!id[0]) {
+        trace("workspace: %ls: not open, so whether it's on all desktops changes at its next launch", a->name);
+        return;
     }
-    if (!a->appId[0]) {
-        trace("workspace: %ls: on all desktops once it's been open (its app ID isn't known yet)", a->name);
-        return learned;
-    }
-    if (!desktops_pin_app(a->appId, a->allDesktops))
+    if (!desktops_pin_app(id, a->allDesktops))
         trace("workspace: %ls: Windows didn't change whether it's on all desktops", a->name);
-    return learned;
 }
 
-BOOL workspace_apply_desktops(App *a, HWND w)
+void workspace_apply_desktops(const App *a)
 {
-    return apply_desktops(a, w, TRUE);
-}
-
-/* The box shows what Windows has, when it can tell (set in Task View, say): learn the app ID if it's open, then
-   take Windows' answer. TRUE if anything changed, to be saved. */
-BOOL workspace_sync_desktops(App *a)
-{
-    BOOL changed = FALSE;
-    wchar_t id[ARRAYSIZE(a->appId)];
-    HWND w = workspace_find(a);
-    if (w && desktops_app_id(w, id, ARRAYSIZE(id)) && wcscmp(id, a->appId)) {
-        wcscpy_s(a->appId, ARRAYSIZE(a->appId), id);
-        changed = TRUE;
-    } else if (!a->appId[0] && store_id(a)) {
-        wcscpy_s(a->appId, ARRAYSIZE(a->appId), store_id(a));
-        changed = TRUE;
-    }
-    int on = a->appId[0] ? desktops_app_pinned(a->appId) : -1;
-    if (on >= 0 && on != (a->allDesktops != 0)) {
-        trace("workspace: %ls: Windows has it %s all desktops; the box follows", a->name, on ? "on" : "not on");
-        a->allDesktops = on;
-        changed = TRUE;
-    }
-    return changed;
+    apply_desktops(a, NULL, TRUE);
 }
 
 /* ---------------------------------------------------------------- launching ----------------------------------- */
@@ -622,7 +592,7 @@ void workspace_launch(HWND owner)
             g_run[i].work = k < ncur ? cur[k].work : m->work;
         }
         g_run[i].w = workspace_find(a);
-        if (g_run[i].w && apply_desktops(&g_set.apps[i], g_run[i].w, FALSE)) settings_save(&g_set);
+        if (g_run[i].w) apply_desktops(a, g_run[i].w, FALSE);
         if (g_run[i].w) {
             if (!p) { trace("workspace: %ls is open (no place on this setup)", a->name); continue; }
             wchar_t d[200];
@@ -673,7 +643,7 @@ void workspace_tick(void)
                     settings_save(&g_set);
                 }
                 place(w, a, &g_run[i].work, &g_run[i].place);
-                if (apply_desktops(&g_set.apps[i], w, FALSE)) settings_save(&g_set);
+                apply_desktops(a, w, FALSE);
                 g_run[i].w = w;
                 g_run[i].state = ST_SETTLING;
                 g_run[i].until = now + SETTLE_MS;

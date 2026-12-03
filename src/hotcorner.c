@@ -732,7 +732,6 @@ static void test_settings_file(void)
     wcscpy_s(a.apps[1].title, 64, L"LabWare 9");
     a.apps[1].id = 7;
     a.apps[1].allDesktops = TRUE;
-    wcscpy_s(a.apps[1].appId, ARRAYSIZE(a.apps[1].appId), L"Chrome.UserData.Profile1");
     a.nextAppId = 8;
     a.layoutCount = 2;
     wcscpy_s(a.layouts[0].name, 64, L"2026-11-24-1");
@@ -979,6 +978,13 @@ static void test_downloads(void)
         }
     }
     EXPECT(ok, "downloads: rename takes a name as Explorer does (trimmed; same name; changed extension asks; bad characters)");
+
+    wchar_t l1[120], l2[120], l3[120];
+    desktops_menu_label(1, L"", l1, 120);
+    desktops_menu_label(2, L"LT LL287CJ", l2, 120);
+    desktops_menu_label(12, L"R&D", l3, 120);
+    EXPECT(!wcscmp(l1, L"&1  Desktop 1") && !wcscmp(l2, L"&2  LT LL287CJ") && !wcscmp(l3, L"R&&D"),
+           "desktops: menu names (unnamed is \"Desktop n\"; 1-9 get a key; & shown as &)");
 }
 
 /* Workspace: where each position puts a window, in a work area that doesn't start at 0,0. */

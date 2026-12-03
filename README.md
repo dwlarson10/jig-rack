@@ -143,9 +143,10 @@ Set it up in **Settings → Workspace**:
   **Title contains** (to pick one of its windows, for example one Chrome window of several) and **Show on all
   virtual desktops**: every window of the app shows on every desktop, as Task View's "Show windows from this app
   on all desktops" does (Windows remembers it for the app, so it applies to all of the app's windows even with
-  Title contains). Ticking or clearing it takes effect at once if the app is open, otherwise at the next launch;
-  the box shows what Windows has, so a change made in Task View shows here too. A launch puts an app with the box
-  ticked on all desktops and leaves the others as they are. (Windows has no documented way to do this; Jig Rack
+  Title contains). Ticking or clearing it takes effect at once if the app is open, otherwise (ticking) at the next
+  launch. It's a setting like the others: it changes only when you change it, whatever is set in Task View or with
+  Move window to desktop. A launch puts an app with the box ticked on all desktops and leaves the others as they
+  are. (Windows has no documented way to do this; Jig Rack
   uses Explorer's own, and if a future Windows changes it the log says so and nothing else is affected.)
 - **Monitor setup** (right): **Add current** saves the monitors you have now, named with the date and a number
   (`2026-11-24-1`; change it under **Name**). **Remove** deletes the chosen one. The one matching your monitors
@@ -177,10 +178,28 @@ windows on another virtual desktop, maximized ones or Jig Rack's own. For a mini
 restored to is checked and fixed, and it stays minimized. A window of an app running as administrator can't be
 moved; the log says so.
 
+### Move window to desktop
+
+Right-click the tray icon and choose **Move window to desktop**. The cursor becomes a crosshair and the window under
+it is outlined in blue; click the one to move (Esc or a right-click cancels). A menu then lists every virtual desktop
+by name, as Task View does (an unnamed one is "Desktop 1" and so on; the window's own desktop is checked), and
+**Show on all desktops**, ticked when the window is on all of them: choose it to switch that on or off. Choose a
+desktop and the window goes there (off all desktops, if it was on them); you stay where you are.
+
+It changes only the window you picked, and never your settings. To put every window of an app on all desktops,
+use the app's box on the Workspace tab. If the picked window's app is on all desktops as a whole (that box, or Task
+View), moving it or unticking **Show on all desktops** takes that one window out: the app's other open windows stay
+on all desktops as they are, but the app as a whole no longer is, so windows it opens later aren't, until the next
+**Launch workspace** puts it back.
+
+Like the Workspace's all-desktops setting, this uses Explorer's own interfaces, which Windows doesn't document and
+which change between Windows builds (these are 24H2's, checked on build 26300). If Jig Rack can't reach them, the
+item isn't in the menu.
+
 ## Tray menu and settings
 
 The tray icon is the Jig Rack icon (a workshop pegboard with a wrench and a screwdriver), or the mouse battery
-meter if you've chosen to show it. Right-click it for **Launch workspace** (once there are apps on the Workspace tab), **Rescue off-screen windows**,
+meter if you've chosen to show it. Right-click it for **Launch workspace** (once there are apps on the Workspace tab), **Rescue off-screen windows**, **Move window to desktop**,
 **Eject** (one item per removable drive), **Settings…** and **Exit** (double-clicking the icon opens Settings too).
 
 **Settings** opens a window with a tab for each jig; its bottom-left corner shows the version (for example
@@ -215,7 +234,7 @@ builds again.
 | `src\media.c` | The eject media jig |
 | `src\downloads.c` | The Downloads jig: the taskbar buttons, the panel and the right-click menu |
 | `src\workspace.c` | The Workspace jig: starting the apps and placing their windows |
-| `src\desktops.c` | Showing an app on all virtual desktops (Explorer's own pinned-apps service) |
+| `src\desktops.c` | Virtual desktops: an app on all of them, and Move window to desktop (Explorer's own, undocumented interfaces) |
 | `src\rescue.c` | The off-screen rescue |
 | `src\version.h` | The version (also in `src\jigrack.manifest`); a release zip is named `JigRack-<version>.zip` |
 | `src\icons.c` | The tray icons (GDI+), previews and the `.ico` |
@@ -243,6 +262,7 @@ ran) `HKCU\Software\JigRack`.
 | `JigRack.exe --snap-settings <folder>` | Opens the Settings window off-screen and saves each tab as a PNG. |
 | `JigRack.exe --devices <log file>` | Lists the Logitech mice found (receiver, slot, name, type, battery) in the log. |
 | `JigRack.exe --media <log file>` | Lists the drives the tray menu would offer to eject, in the log. Never ejects. |
+| `JigRack.exe --desktops <log file>` | Lists the virtual desktops and the active window's desktop and all-desktops state, in the log. Moves nothing. |
 | `JigRack.exe --downloads <command>` | What the Downloads button's right-click menu runs: `sort-name`, `sort-kind`, `sort-added`, `sort-modified`, `open` or `settings`, passed to the running copy. |
 | `JigRack.exe --offscreen <log file>` | Lists the windows the rescue would move, and where to, in the log. Moves nothing. |
 | `JigRack.exe --exit` | Closes the running copy cleanly. |
