@@ -37,6 +37,7 @@ int GDIP GdipSetPenEndCap(GpPen *p, INT cap);
 int GDIP GdipAddPathString(GpPath *p, const WCHAR *s, INT len, const GpFontFamily *fam, INT style, REAL em,
                            const GpRectF *layout, const GpStringFormat *fmt);
 int GDIP GdipClosePathFigure(GpPath *p);
+int GDIP GdipGetPathWorldBounds(GpPath *p, GpRectF *bounds, const void *matrix, const GpPen *pen);
 int GDIP GdipDeletePath(GpPath *p);
 int GDIP GdipCreateSolidFill(ARGB c, GpBrush **b);
 int GDIP GdipCreateLineBrush(const GpPointF *p1, const GpPointF *p2, ARGB c1, ARGB c2, INT wrap, GpBrush **b);

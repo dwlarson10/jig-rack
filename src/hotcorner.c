@@ -985,6 +985,17 @@ static void test_downloads(void)
     desktops_menu_label(12, L"R&D", l3, 120);
     EXPECT(!wcscmp(l1, L"&1  Desktop 1") && !wcscmp(l2, L"&2  LT LL287CJ") && !wcscmp(l3, L"R&&D"),
            "desktops: menu names (unnamed is \"Desktop n\"; 1-9 get a key; & shown as &)");
+
+    SYSTEMTIME wed = { 2026, 12, 3, 2, 9, 0, 0, 0 }, sun = { 2026, 11, 0, 29, 9, 0, 0, 0 };
+    wchar_t d1[16], d2[16];
+    weekday_text(&wed, d1, 16);
+    weekday_text(&sun, d2, 16);
+    icons_startup();                                                  /* drawing needs GDI+ (started later otherwise) */
+    HICON di = icon_weekday(d1);
+    trace("  weekday: %ls, %ls", d1, d2);
+    EXPECT(!wcscmp(d1, L"WED") && !wcscmp(d2, L"SUN"), "weekday: the short day name in capitals (WED, SUN; English)");
+    EXPECT(di != NULL, "weekday: its tray icon is drawn");
+    if (di) DestroyIcon(di);
 }
 
 /* Workspace: where each position puts a window, in a work area that doesn't start at 0,0. */

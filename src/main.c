@@ -89,6 +89,52 @@ void tray_refresh(void)
     g_icon = icon;
 }
 
+/* ---------------------------------------------------------------- the weekday icon ----------------------------- */
+/* A second tray icon showing the day of the week ("WED"), with the full date as its tooltip. It changes at midnight:
+   a timer set for then (at most an hour ahead, so a daylight saving change or a sleep can't leave it a day behind),
+   and again on waking, a clock change or a theme change. */
+
+static NOTIFYICONDATAW g_day;
+static HICON g_dayIcon;
+
+/* "WED": the user's own short day name, in capitals. */
+void weekday_text(const SYSTEMTIME *t, wchar_t *out, int cch)
+{
+    if (!GetDateFormatEx(LOCALE_NAME_USER_DEFAULT, 0, t, L"ddd", out, cch, NULL)) wcscpy_s(out, cch, L"?");
+    CharUpperBuffW(out, (DWORD)wcslen(out));
+}
+
+static void weekday_refresh(HWND hwnd)
+{
+    if (!g_day.cbSize) return;
+    SYSTEMTIME t;
+    GetLocalTime(&t);
+    wchar_t day[16], tip[128];
+    weekday_text(&t, day, ARRAYSIZE(day));
+    if (!GetDateFormatEx(LOCALE_NAME_USER_DEFAULT, DATE_LONGDATE, &t, NULL, tip, ARRAYSIZE(tip), NULL)) wcscpy_s(tip, 128, day);
+    HICON icon = icon_weekday(day);
+    g_day.hIcon = icon;
+    wcscpy_s(g_day.szTip, ARRAYSIZE(g_day.szTip), tip);
+    Shell_NotifyIconW(NIM_MODIFY, &g_day);
+    if (g_dayIcon) DestroyIcon(g_dayIcon);
+    g_dayIcon = icon;
+    LONGLONG left = (24LL * 3600 - (t.wHour * 3600 + t.wMinute * 60 + t.wSecond)) * 1000 - t.wMilliseconds + 500;
+    SetTimer(hwnd, TIMER_WEEKDAY, (UINT)(left < 3600000 ? left : 3600000), NULL);
+}
+
+static void add_weekday(HWND hwnd)
+{
+    ZeroMemory(&g_day, sizeof g_day);
+    g_day.cbSize = sizeof g_day;
+    g_day.hWnd = hwnd;
+    g_day.uID = 2;
+    g_day.uFlags = NIF_ICON | NIF_TIP | NIF_MESSAGE;
+    g_day.uCallbackMessage = WM_TRAY;
+    g_day.hIcon = g_dayIcon ? g_dayIcon : icon_app(0);
+    Shell_NotifyIconW(NIM_ADD, &g_day);
+    weekday_refresh(hwnd);
+}
+
 static void add_tray(HWND hwnd)
 {
     ZeroMemory(&g_nid, sizeof g_nid);
@@ -102,6 +148,7 @@ static void add_tray(HWND hwnd)
     wcscpy_s(g_nid.szTip, ARRAYSIZE(g_nid.szTip), APP_NAME);
     Shell_NotifyIconW(NIM_ADD, &g_nid);
     tray_refresh();
+    add_weekday(hwnd);
 }
 
 /* A notification from the tray icon (an eject's result, apps that didn't open). */
@@ -195,9 +242,18 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_TIMER:
         if (wp == TIMER_CORNER) hotcorner_tick();
         else if (wp == TIMER_WORKSPACE) workspace_tick();
+        else if (wp == TIMER_WEEKDAY) weekday_refresh(hwnd);
         return 0;
+    case WM_TIMECHANGE:                                     /* the clock or the time zone changed */
+        weekday_refresh(hwnd);
+        break;
+    case WM_POWERBROADCAST:                                 /* awake again: it may be another day */
+        if (wp == PBT_APMRESUMEAUTOMATIC || wp == PBT_APMRESUMESUSPEND) weekday_refresh(hwnd);
+        break;
     case WM_SETTINGCHANGE:                                  /* the taskbar's settings (which taskbars show apps) */
         if (lp && !wcscmp((const wchar_t *)lp, L"TraySettings")) downloads_apply();
+        if (lp && (!wcscmp((const wchar_t *)lp, L"ImmersiveColorSet") || !wcscmp((const wchar_t *)lp, L"intl")))
+            weekday_refresh(hwnd);                          /* light or dark taskbar; the language of day names */
         break;
     case WM_DISPLAYCHANGE:                                  /* monitor added, removed or rearranged */
         hotcorner_layout_changed();
@@ -208,7 +264,10 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         KillTimer(hwnd, TIMER_CORNER);
         if (settings_window()) DestroyWindow(settings_window());
         Shell_NotifyIconW(NIM_DELETE, &g_nid);
+        Shell_NotifyIconW(NIM_DELETE, &g_day);
+        KillTimer(hwnd, TIMER_WEEKDAY);
         if (g_icon) DestroyIcon(g_icon);
+        if (g_dayIcon) DestroyIcon(g_dayIcon);
         PostQuitMessage(0);
         return 0;
     }

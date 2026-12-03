@@ -315,6 +315,63 @@ HICON icon_app(int size)
     return icon;
 }
 
+/* ---------------------------------------------------------------- the weekday icon ----------------------------- */
+/* "WED" in bold letters filling the icon, white on a dark taskbar and near-black on a light one, like the clock. */
+
+static GpBitmap *render_weekday(int size, const wchar_t *text, BOOL light)
+{
+    GpBitmap *bmp = NULL;
+    GpGraphics *g = NULL;
+    GdipCreateBitmapFromScan0(size, size, 0, PixelFormat32bppARGB, NULL, &bmp);
+    GdipGetImageGraphicsContext(bmp, &g);
+    GdipSetSmoothingMode(g, 4);
+    GdipSetPixelOffsetMode(g, 4);
+    GdipGraphicsClear(g, 0);
+    GpFontFamily *fam = NULL;
+    GdipCreateFontFamilyFromName(L"Segoe UI", NULL, &fam);
+    if (!fam) GdipCreateFontFamilyFromName(L"Arial", NULL, &fam);
+    GpPath *p = NULL;
+    GdipCreatePath(0, &p);
+    GpRectF box = { 0, 0, 1000, 1000 };
+    GdipAddPathString(p, text, -1, fam, 1 /* bold */, 100.0f, &box, NULL);
+    GpRectF b = { 0 };
+    GdipGetPathWorldBounds(p, &b, NULL, NULL);
+    if (b.Width > 0 && b.Height > 0) {
+        /* as wide as the icon allows, letters at most 60% of its height; narrowed rather than shrunk when long */
+        REAL sy = size * 0.60f / b.Height, sx = size * 0.98f / b.Width;
+        if (sx > sy) sx = sy;
+        GdipTranslateWorldTransform(g, size / 2.0f, size / 2.0f, 0);
+        GdipScaleWorldTransform(g, sx, sy, 0);
+        GdipTranslateWorldTransform(g, -(b.X + b.Width / 2), -(b.Y + b.Height / 2), 0);
+        GpBrush *ink = NULL;
+        GdipCreateSolidFill(light ? ARGBV(255, 26, 26, 26) : ARGBV(255, 255, 255, 255), &ink);
+        GdipFillPath(g, ink, p);
+        GdipDeleteBrush(ink);
+    }
+    GdipDeletePath(p);
+    if (fam) GdipDeleteFontFamily(fam);
+    GdipDeleteGraphics(g);
+    return bmp;
+}
+
+/* Is the taskbar light (Windows' "light" mode for Windows itself, not for apps)? */
+static BOOL taskbar_light(void)
+{
+    DWORD v = 0, size = sizeof v;
+    RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                 L"SystemUsesLightTheme", RRF_RT_REG_DWORD, NULL, &v, &size);
+    return v != 0;
+}
+
+HICON icon_weekday(const wchar_t *text)
+{
+    GpBitmap *bmp = render_weekday(tray_size(), text, taskbar_light());
+    HICON icon = NULL;
+    GdipCreateHICONFromBitmap(bmp, &icon);
+    GdipDisposeImage(bmp);
+    return icon;
+}
+
 static const CLSID PNG_ENCODER = { 0x557cf406, 0x1a04, 0x11d3, { 0x9a, 0x73, 0x00, 0x00, 0xf8, 0x1e, 0xf3, 0x2e } };
 
 /* --preview <folder>: PNGs of each state (64 px and the real tray size) for checking the design. */
@@ -343,6 +400,14 @@ void icons_write_previews(const wchar_t *dir)
         GdipSaveImageToFile(bmp, path, &PNG_ENCODER, NULL);
         GdipDisposeImage(bmp);
     }
+    static const wchar_t *days[] = { L"MON", L"WED", L"THU", L"SAT" };
+    for (int d = 0; d < 4; d++)
+        for (int light = 0; light < 2; light++) {
+            swprintf_s(path, MAX_PATH, L"%s\\weekday-%s-%s-%d.png", dir, days[d], light ? L"light" : L"dark", tray_size());
+            GpBitmap *bmp = render_weekday(tray_size(), days[d], light);
+            GdipSaveImageToFile(bmp, path, &PNG_ENCODER, NULL);
+            GdipDisposeImage(bmp);
+        }
     int more[] = { 16, 20, 24, 32, 256 };
     for (int k = 0; k < 5; k++) {
         swprintf_s(path, MAX_PATH, L"%s\\jigrack-%d.png", dir, more[k]);
