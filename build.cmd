@@ -25,5 +25,7 @@ exit /b 0
 
 :compile
 rc /nologo %1 /i src /fo build\jigrack.res src\jigrack.rc || exit /b 1
-cl /nologo /O2 /W3 /DUNICODE /D_UNICODE /Fo:build\ src\*.c build\jigrack.res /Fe:build\JigRack.exe /link /SUBSYSTEM:WINDOWS /MANIFEST:NO || exit /b 1
+rem /Zi + /DEBUG: build\JigRack.pdb, the symbols that turn a crash's offset or jigrack.dmp into a source line.
+rem /OPT:REF,ICF keep the exe as small as without them.
+cl /nologo /O2 /W3 /Zi /DUNICODE /D_UNICODE /Fo:build\ /Fd:build\ src\*.c build\jigrack.res /Fe:build\JigRack.exe /link /SUBSYSTEM:WINDOWS /MANIFEST:NO /DEBUG /OPT:REF /OPT:ICF || exit /b 1
 exit /b 0

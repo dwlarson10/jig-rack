@@ -302,13 +302,25 @@ ran) `HKCU\Software\JigRack`.
 | `JigRack.exe --desktops <log file>` | Lists the virtual desktops and the active window's desktop and all-desktops state, in the log. Moves nothing. |
 | `JigRack.exe --downloads <command>` | What the Downloads button's right-click menu runs: `sort-added` (date created), `sort-modified`, `sort-name`, `sort-size`, `sort-kind`, `descending`, `ascending`, `open` or `settings`, passed to the running copy. |
 | `JigRack.exe --offscreen <log file>` | Lists the windows the rescue would move, and where to, in the log. Moves nothing. |
-| `JigRack.exe --exit` | Closes the running copy cleanly. |
+| `JigRack.exe --exit` | Closes the running copy cleanly (with its own message: a plain close request is ignored, see below). |
 | `JigRack.exe --write-ico <file>` | Writes the Jig Rack icon as a multi-size `.ico`. |
 | `--settings <file>` | With any of the above (or none): use that settings file instead of the one in `%APPDATA%`. |
 
 These run alongside a running copy. The running app writes `jigrack.log` next to the exe: the settings it loaded,
 the receiver being opened or lost, the device and battery feature found, battery events and state changes, each hot
 corner's position, and each action or cancel.
+
+**If Jig Rack stops on its own**, look next to the exe before starting it again (starting it keeps the last run's
+log as `jigrack.prev.log`, but only one run back):
+
+- The log's last lines say how it ended: `exit: Exit chosen from the menu`, `exit: asked to by --exit`,
+  `exit: Windows is ending the session (...)`, or `crash: exception ... at JigRack.exe+0x...`. A log that just
+  stops, with none of these, means the process was ended from outside (Task Manager, say).
+- After a crash there is also `jigrack.dmp`, a minidump. Open it in Visual Studio or WinDbg with
+  `build\JigRack.pdb` from the same build to see the source line; the build writes the `.pdb` for this.
+- `close request from another program ignored (in front: ...)` means some other program tried to close Jig Rack's
+  hidden window. It used to end Jig Rack without a word; now it's ignored, and the app named is the one that was in
+  front at the time, a hint at who sent it.
 
 `tools\logi_battery.py` is a separate Python reader for the same battery query, handy for checking the mouse
 outside the app (standard library only, through `ctypes`).

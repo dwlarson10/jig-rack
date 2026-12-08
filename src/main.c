@@ -23,6 +23,8 @@
 #pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "advapi32.lib")
 #pragma comment(lib, "comctl32.lib")
+#pragma comment(lib, "dbghelp.lib")
+#include <dbghelp.h>
 
 #define ID_SETTINGS  1
 #define ID_EXIT      2
@@ -34,8 +36,10 @@
 
 /* ---------------------------------------------------------------- log ----------------------------------------- */
 /* What the app saw (settings, receiver, device, events, state changes, corners, actions), next to the exe.
-   Recreated at each start; only changes are written, so it stays tiny. Long lines are cut, never fatal. */
+   Recreated at each start, after the last run's log is kept as jigrack.prev.log (so starting Jig Rack again doesn't
+   erase how the last run ended). Only changes are written, so it stays tiny. Long lines are cut, never fatal. */
 HANDLE g_log = INVALID_HANDLE_VALUE;
+static wchar_t g_dir[MAX_PATH];                     /* the exe's folder, with the trailing backslash */
 
 void trace(const char *fmt, ...)
 {
@@ -57,6 +61,61 @@ void trace(const char *fmt, ...)
 static void open_log(const wchar_t *path)
 {
     g_log = CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+}
+
+/* ---------------------------------------------------------------- how it ended -------------------------------- */
+/* Every way the app ends says so in the log: the menu's Exit, --exit, Windows ending the session, a crash. A crash
+   also writes jigrack.dmp (a minidump) next to the exe; with build\JigRack.pdb from the same build it shows the
+   source line. Windows still records the crash afterwards (Event Viewer > Application, event 1000). */
+
+static const char *g_exitWhy;                       /* set just before the tray window is destroyed on purpose */
+static UINT g_exitMsg;                              /* "--exit" from another copy */
+
+static LONG WINAPI crash_filter(EXCEPTION_POINTERS *ep)
+{
+    static volatile LONG once;
+    if (InterlockedExchange(&once, 1)) return EXCEPTION_CONTINUE_SEARCH;
+    void *at = ep->ExceptionRecord->ExceptionAddress;
+    HMODULE mod = NULL;
+    wchar_t name[MAX_PATH] = L"?";
+    if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           (LPCWSTR)at, &mod) && mod) {
+        GetModuleFileNameW(mod, name, MAX_PATH);
+        const wchar_t *slash = wcsrchr(name, L'\\');
+        if (slash) wmemmove(name, slash + 1, wcslen(slash + 1) + 1);
+    }
+    trace("crash: exception %08lX at %ls+0x%Ix, thread %lu", ep->ExceptionRecord->ExceptionCode, name,
+          (ULONG_PTR)at - (ULONG_PTR)mod, GetCurrentThreadId());
+    wchar_t path[MAX_PATH];
+    swprintf_s(path, MAX_PATH, L"%sjigrack.dmp", g_dir);
+    HANDLE f = CreateFileW(path, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (f != INVALID_HANDLE_VALUE) {
+        MINIDUMP_EXCEPTION_INFORMATION mei = { GetCurrentThreadId(), ep, FALSE };
+        BOOL ok = MiniDumpWriteDump(GetCurrentProcess(), GetCurrentProcessId(), f,
+                                    MiniDumpWithThreadInfo | MiniDumpWithIndirectlyReferencedMemory, &mei, NULL, NULL);
+        CloseHandle(f);
+        trace("crash: %s %ls", ok ? "wrote" : "couldn't write", path);
+    }
+    if (g_log != INVALID_HANDLE_VALUE) FlushFileBuffers(g_log);
+    return EXCEPTION_CONTINUE_SEARCH;               /* and let Windows report it as usual */
+}
+
+/* The app that was in front when a close request came in: a hint at who sent it. */
+static void foreground_app(wchar_t *out, int cch)
+{
+    wcscpy_s(out, cch, L"?");
+    DWORD pid = 0;
+    HWND fg = GetForegroundWindow();
+    if (fg) GetWindowThreadProcessId(fg, &pid);
+    HANDLE p = pid ? OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid) : NULL;
+    if (!p) return;
+    wchar_t path[MAX_PATH];
+    DWORD n = MAX_PATH;
+    if (QueryFullProcessImageNameW(p, 0, path, &n)) {
+        const wchar_t *slash = wcsrchr(path, L'\\');
+        swprintf_s(out, cch, L"%s (%lu)", slash ? slash + 1 : path, pid);
+    }
+    CloseHandle(p);
 }
 
 /* ---------------------------------------------------------------- tray icon ------------------------------------ */
@@ -241,7 +300,7 @@ static void tray_menu(HWND hwnd)
     else if (cmd == ID_RESCUE) rescue_now();
     else if (cmd == ID_DESKTOP) desktops_pick(g_inst, hwnd);
     else if (cmd == ID_SETTINGS) settings_window_open(g_inst);
-    else if (cmd == ID_EXIT) DestroyWindow(hwnd);
+    else if (cmd == ID_EXIT) { g_exitWhy = "Exit chosen from the menu"; DestroyWindow(hwnd); }
     else if (cmd == ID_EJECT_ALL || (cmd >= ID_EJECT && cmd < ID_EJECT + nd)) {
         const Drive *list = cmd == ID_EJECT_ALL ? drives : &drives[cmd - ID_EJECT];
         int n = cmd == ID_EJECT_ALL ? nd : 1;
@@ -257,7 +316,27 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         downloads_apply();
         return 0;
     }
+    if (msg == g_exitMsg && g_exitMsg) {                    /* "--exit": close cleanly (for upgrades) */
+        g_exitWhy = "asked to by --exit";
+        DestroyWindow(hwnd);
+        return 0;
+    }
     switch (msg) {
+    case WM_CLOSE: {
+        /* This window is never shown, so a close request comes from another program (one that closes windows in
+           bulk, say, or tidies up after a monitor change) and would otherwise end Jig Rack without a word.
+           Ignored; Exit in the menu and --exit still work. */
+        wchar_t fg[MAX_PATH + 16];
+        foreground_app(fg, ARRAYSIZE(fg));
+        trace("close request from another program ignored (in front: %ls)", fg);
+        return 0;
+    }
+    case WM_QUERYENDSESSION:
+        return TRUE;
+    case WM_ENDSESSION:
+        if (wp) trace("exit: Windows is ending the session (%s)",
+                      (lp & ENDSESSION_LOGOFF) ? "signing out" : (lp & ENDSESSION_CLOSEAPP) ? "an installer or update" : "shutting down");
+        return 0;
     case WM_CREATE:
         add_tray(hwnd);
         hotcorner_init(g_inst, hwnd);
@@ -324,6 +403,7 @@ static LRESULT CALLBACK wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         if (settings_window()) PostMessageW(settings_window(), WM_DISPLAYCHANGE, wp, lp);
         break;
     case WM_DESTROY:
+        trace("exit: %s", g_exitWhy ? g_exitWhy : "the tray window was destroyed");
         KillTimer(hwnd, TIMER_CORNER);
         if (settings_window()) DestroyWindow(settings_window());
         Shell_NotifyIconW(NIM_DELETE, &g_nid);
@@ -442,8 +522,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show_cmd)
         DWORD pid = 0;
         GetWindowThreadProcessId(w, &pid);
         HANDLE p = OpenProcess(SYNCHRONIZE, FALSE, pid);
-        PostMessageW(w, WM_CLOSE, 0, 0);
-        DWORD r = p ? WaitForSingleObject(p, 10000) : WAIT_FAILED;
+        PostMessageW(w, RegisterWindowMessageW(L"JigRackExit"), 0, 0);
+        DWORD r = p ? WaitForSingleObject(p, 3000) : WAIT_FAILED;
+        if (r == WAIT_TIMEOUT) {                            /* a copy from before 1.3.10 only closes on WM_CLOSE */
+            PostMessageW(w, WM_CLOSE, 0, 0);
+            r = WaitForSingleObject(p, 7000);
+        }
         if (p) CloseHandle(p);
         return r == WAIT_OBJECT_0 ? 0 : 1;
     }
@@ -473,16 +557,20 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show_cmd)
 
     HANDLE mutex = CreateMutexW(NULL, TRUE, L"Local\\JigRack");
     if (GetLastError() == ERROR_ALREADY_EXISTS) return 0;
-    wchar_t logpath[MAX_PATH];
-    DWORD len = GetModuleFileNameW(NULL, logpath, MAX_PATH);
-    while (len && logpath[len - 1] != L'\\') len--;
-    logpath[len] = 0;
-    wcscat_s(logpath, MAX_PATH, L"jigrack.log");
+    DWORD len = GetModuleFileNameW(NULL, g_dir, MAX_PATH);
+    while (len && g_dir[len - 1] != L'\\') len--;
+    g_dir[len] = 0;
+    wchar_t logpath[MAX_PATH], prevpath[MAX_PATH];
+    swprintf_s(logpath, MAX_PATH, L"%sjigrack.log", g_dir);
+    swprintf_s(prevpath, MAX_PATH, L"%sjigrack.prev.log", g_dir);
+    MoveFileExW(logpath, prevpath, MOVEFILE_REPLACE_EXISTING);   /* keep how the last run ended */
     open_log(logpath);
+    SetUnhandledExceptionFilter(crash_filter);
     trace("Jig Rack " JR_VERSION_STR " started");
     OleInitialize(NULL);                                    /* the Downloads panel: drag and drop, shell items */
     settings_load(&g_set);
     g_taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
+    g_exitMsg = RegisterWindowMessageW(L"JigRackExit");
     WNDCLASSW wc = {0};
     wc.lpfnWndProc = wndproc;
     wc.hInstance = inst;
@@ -492,15 +580,18 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmd, int show_cmd)
        broadcast, which is how the icon comes back after Explorer restarts. Never shown, not on the taskbar. */
     HWND hwnd = CreateWindowExW(WS_EX_TOOLWINDOW, wc.lpszClassName, APP_NAME, WS_POPUP, 0, 0, 0, 0,
                                 NULL, NULL, inst, NULL);
-    if (!hwnd) return 1;
+    if (!hwnd) { trace("exit: couldn't create the tray window (%lu)", GetLastError()); return 1; }
     MSG m;
-    while (GetMessageW(&m, NULL, 0, 0) > 0) {
+    BOOL got;
+    while ((got = GetMessageW(&m, NULL, 0, 0)) > 0) {
         HWND dlg = settings_window();
         if (dlg && IsDialogMessageW(dlg, &m)) continue;
         if (downloads_is_message(&m)) continue;
         TranslateMessage(&m);
         DispatchMessageW(&m);
     }
+    if (got < 0) trace("exit: the message loop failed (%lu)", GetLastError());
+    trace("Jig Rack stopped");
     if (mutex) { ReleaseMutex(mutex); CloseHandle(mutex); }
     return 0;
 }
